@@ -13,7 +13,6 @@ interface PhonemeCell {
   needsSchwa: boolean
   // Written by GPronTool/generate-phonemes-json.js from src/audioIds.js — the same
   // names the app requests. Without the "-{voice}.mp3" suffix. Missing in old JSON.
-  word?: string
   phonemeFile?: string
   wordFile?: string
 }
@@ -159,7 +158,8 @@ function AudioManager() {
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
         Files are stored at <code className="text-xs bg-muted px-1 rounded">phoneme-audio/</code> in Firebase Storage
-        using the convention <code className="text-xs bg-muted px-1 rounded">{'{lang}-{type}-{ipa}-{voice}.mp3'}</code>.
+        named <code className="text-xs bg-muted px-1 rounded">{'{lang}-{phoneme|word}-{id}-{voice}.mp3'}</code>.
+        Name each recording exactly as listed in the Script Generator's filename CSV (or after the → in the actor script).
       </p>
 
       {/* Filters + upload */}
@@ -269,9 +269,8 @@ function AudioFileRow({ file }: { file: StorageFile }) {
 
 const PHONEMES_URL = 'https://lenguax.com/pronunciation/phonemes.json'
 
-function extractWord(example: string) {
-  if (!example) return ''
-  return example.replace(/\s*\([^)]*\).*$/, '').trim().split(/\s+/)[0] ?? ''
+function displayExample(example: string) {
+  return (example || '').replace(/\s*\([^)]*\)\s*$/, '').trim()
 }
 
 function extractPhonemeSound(highlighted: string, fallback: string) {
@@ -295,6 +294,8 @@ function generatePack(langCode: string, lang: LangData, voice: Voice) {
   const actorLines: string[] = []
   const csvLines = ['language,section,type,ipa,example,phoneme_sound,emphasis,filename']
 
+  const seenWords = new Set<string>()
+  let n = 0
   const sep = '='.repeat(70)
   actorLines.push('', sep, `${lang.name.toUpperCase()} – ${voice.toUpperCase()} VOICE`, sep, '')
 
@@ -306,22 +307,34 @@ function generatePack(langCode: string, lang: LangData, voice: Voice) {
     const type = section.category === 'tone' ? 'tone' : 'phoneme'
 
     for (const cell of section.cells) {
-      const word         = cell.word ?? extractWord(cell.example)
+      // Show the example as the actor reads it: native script + romanisation, no gloss
+      // ("바다 bada (sea)" → "바다 bada"). cell.word is only the romanised part.
+      const shown        = displayExample(cell.example)
       const phonemeSound = extractPhonemeSound(cell.highlighted, cell.ipa)
       const emphasis     = formatEmphasis(cell.highlighted, cell.example)
       const phonemeFile  = `${cell.phonemeFile}-${voice}.mp3`
       const wordFile     = cell.wordFile ? `${cell.wordFile}-${voice}.mp3` : ''
+      // The same keyword can illustrate two sounds (e.g. 나라 for n and ɾ): record it once
+      const newWord      = !!wordFile && !seenWords.has(wordFile)
+      if (wordFile) seenWords.add(wordFile)
 
-      actorLines.push(`1) Say the word: **${word}**`)
+      n++
+      actorLines.push(`[${n}] /${cell.ipa}/`)
+      if (type !== 'tone') {
+        actorLines.push(newWord
+          ? `  a) Say the word: **${shown}**   → ${wordFile}`
+          : `  a) (word "${shown}" already recorded above)`)
+      }
       actorLines.push(
-        `2) Repeat the isolated sound: **-${phonemeSound}-**` +
+        `  ${type === 'tone' ? 'a' : 'b'}) ${type === 'tone' ? `Say: **${shown}**` : `Say the isolated sound: **-${phonemeSound}-** [${cell.ipa}]`}` +
         (cell.needsSchwa ? ` (add a quick "uh" after: ${phonemeSound}-uh)` : '') +
-        (type === 'tone' ? '  [focus on the pitch contour]' : '')
+        (type === 'tone' ? '  [focus on the pitch contour]' : '') +
+        `   → ${phonemeFile}`
       )
-      actorLines.push('', '---', '')
+      actorLines.push('')
 
-      csvLines.push(`"${lang.name}","${section.title}",${type},"${cell.ipa}","${word}","${phonemeSound}","${emphasis}","${phonemeFile}"`)
-      if (wordFile) csvLines.push(`"${lang.name}","${section.title}",word,"","${word}","","","${wordFile}"`)
+      csvLines.push(`"${lang.name}","${section.title}",${type},"${cell.ipa}","${shown}","${phonemeSound}","${emphasis}","${phonemeFile}"`)
+      if (newWord) csvLines.push(`"${lang.name}","${section.title}",word,"","${shown}","","","${wordFile}"`)
     }
   }
 
