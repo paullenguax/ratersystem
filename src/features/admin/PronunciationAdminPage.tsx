@@ -5,52 +5,17 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { storage, db } from '@/lib/firebase'
 import { CheckCircle2, Upload, RefreshCw, ExternalLink, Download } from 'lucide-react'
 
-// ─── IPA → filename-safe map (mirrors GPronTool/ipaMap.js) ───────────────────
-const IPA_MAP: Record<string, string> = {
-  'θ':'theta','ð':'eth','ʃ':'sh','ʒ':'zh','ŋ':'ng','tʃ':'ch','dʒ':'dzh',
-  'iː':'ee','ɪ':'ih','ʊ':'uh','uː':'oo','e':'eh','ɛ':'eh','ə':'schwa',
-  'ɜː':'er','ʌ':'Lambda','ɔː':'or','ɒ':'ot','æ':'ae','ɑː':'aa','ɑ':'ah',
-  'ɔ':'oh','o':'oh','oː':'aw','ɐ':'uhr','ɚ':'er','ɪɚ':'eer','ɛɚ':'air',
-  'ʊɚ':'oor','ɔɚ':'oar','eɪ':'ei','æɪ':'ay','aɪ':'ai','ɑɪ':'ahy','ɔɪ':'oi',
-  'əʊ':'ou','oʊ':'ow','aʊ':'au','æʊ':'aow','ɪə':'ia','eə':'ea','ʊə':'ua',
-  'eː':'air2','ɹ':'r','l':'l','m':'m','n':'n','w':'w','j':'y','h':'h',
-  'ː':'long','ɛ̃':'en','œ̃':'oen','ɑ̃':'an','ɔ̃':'on','ø':'oe','œ':'oeh',
-  'ɤ':'uh2','ɯ':'u-','ɨ':'i-','ɲ':'ny','ʎ':'ly','ɾ':'tap','ʁ':'R','ʝ':'pal',
-  'ā':'a1','á':'a2','ǎ':'a3','à':'a4','ē':'e1','é':'e2','ě':'e3','è':'e4',
-  'ī':'i1','í':'i2','ǐ':'i3','ì':'i4','ō':'o1','ó':'o2','ǒ':'o3','ò':'o4',
-  'ū':'u1','ú':'u2','ǔ':'u3','ù':'u4','mā':'ma1','má':'ma2','mǎ':'ma3','mà':'ma4',
-  'ǖ':'yu1','ǘ':'yu2','ǚ':'yu3','ǜ':'yu4','ɻ':'r2','ia':'ya','ie':'ye',
-  'ua':'wa','uo':'wo','yɛ':'yue','iau':'yao','iou':'you','uai':'wai','uei':'wei',
-  'ŋ̍':'ng3','ʰ':'h','ʲ':'j','ˤ':'pharyn','ʂ':'sr','ʐ':'zr','ɕ':'cj','ʑ':'zj',
-  'tɕ':'tcj','dʑ':'dzj','ɸ':'ph','ç':'hj','ʕ':'ain','ħ':'hh','ɣ':'gh',
-  'ʈ':'tr','ɖ':'dr','ʈʰ':'trh','ɖʱ':'drh','ɟ':'dyh','ɟʱ':'dyhh','ʋ':'v2',
-  'ɽ':'rd','ɳ':'nr','ɴ':'nu','tɕʰ':'qjh','p͈':'pp','t͈':'tt','k͈':'kk',
-  's͈':'ss','t͈ɕ':'ttcj','ʔ':'q2','q':'q','ts':'ts','dz':'dz','ɕː':'shch',
-  'ɫ':'lv','t̪':'t-d','d̪':'d-d','t̪ʰ':'t-dh','d̪ʰ':'d-dh','pʱ':'ph2',
-  'bʱ':'bh','gʱ':'gh2','dʱ':'dh','cʰ':'chh','ɦ':'hv','ĩ':'in','ẽ':'en2',
-  'ã':'an2','õ':'on2','ũ':'un','ãw̃':'aun','õj̃':'onj','ãj̃':'anj',
-  'ai̯':'ai2','ei̯':'ei2','oi̯':'oi2','au̯':'au2','eu̯':'eu2','ou̯':'ou2',
-  'x':'x','y':'yv','tʂ':'tsr','aː':'aa','ɯː':'uu2',
-  'kː':'kk2','tː':'tt2','pː':'pp2','sː':'ss2','lː':'ll',
-  'rː':'rr','nː':'nn',
-}
-
-function sanitizeIdentifier(str: string): string {
-  if (!str) return ''
-  let safe = str.trim()
-  const sortedKeys = Object.keys(IPA_MAP).sort((a, b) => b.length - a.length)
-  for (const ipa of sortedKeys) {
-    safe = safe.replaceAll(ipa, IPA_MAP[ipa])
-  }
-  return safe.replace(/[^a-zA-Z0-9-_]/g, '')
-}
-
 // ─── Phoneme data types ───────────────────────────────────────────────────────
 interface PhonemeCell {
   ipa: string
   example: string
   highlighted: string
   needsSchwa: boolean
+  // Written by GPronTool/generate-phonemes-json.js from src/audioIds.js — the same
+  // names the app requests. Without the "-{voice}.mp3" suffix. Missing in old JSON.
+  word?: string
+  phonemeFile?: string
+  wordFile?: string
 }
 
 interface PhonemeSection {
@@ -341,14 +306,11 @@ function generatePack(langCode: string, lang: LangData, voice: Voice) {
     const type = section.category === 'tone' ? 'tone' : 'phoneme'
 
     for (const cell of section.cells) {
-      const word         = extractWord(cell.example)
+      const word         = cell.word ?? extractWord(cell.example)
       const phonemeSound = extractPhonemeSound(cell.highlighted, cell.ipa)
       const emphasis     = formatEmphasis(cell.highlighted, cell.example)
-      const id           = sanitizeIdentifier(cell.ipa)
-      const safeWord     = sanitizeIdentifier(word)
-      const phonemeFile  = `${langCode}-${type}-${id}-${voice}.mp3`
-      const wordFile     = word && type !== 'tone' && safeWord
-        ? `${langCode}-word-${safeWord}-${voice}.mp3` : ''
+      const phonemeFile  = `${cell.phonemeFile}-${voice}.mp3`
+      const wordFile     = cell.wordFile ? `${cell.wordFile}-${voice}.mp3` : ''
 
       actorLines.push(`1) Say the word: **${word}**`)
       actorLines.push(
@@ -378,6 +340,7 @@ function ScriptGenerator() {
   })
 
   const lang = selectedLang && phonemeData ? phonemeData[selectedLang] : null
+  const outdated = !!lang && lang.sections.some(s => s.cells.some(c => !c.phonemeFile))
   const totalCells = lang ? lang.sections.reduce((n, s) => n + s.cells.length, 0) : 0
 
   return (
@@ -411,7 +374,7 @@ function ScriptGenerator() {
           ))}
         </div>
 
-        {lang && (
+        {lang && !outdated && (
           <button
             onClick={() => generatePack(selectedLang, lang, voice)}
             className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg bg-sky-600 text-white hover:bg-sky-700 transition-colors"
@@ -421,6 +384,11 @@ function ScriptGenerator() {
           </button>
         )}
 
+        {outdated && (
+          <span className="text-sm text-red-500">
+            The live phonemes.json has no audio filenames yet — deploy the latest pronunciation app first.
+          </span>
+        )}
         {isLoading && <span className="text-sm text-muted-foreground">Loading phoneme data…</span>}
         {error && <span className="text-sm text-red-500">Could not load phoneme data — is the pronunciation app deployed?</span>}
       </div>
