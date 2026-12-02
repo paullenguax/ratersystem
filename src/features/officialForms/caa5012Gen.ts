@@ -56,33 +56,37 @@ export async function buildCaa5012PDF(raw: Omit<Caa5012Params, 'forenames' | 'su
 
   const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true })
 
-  // Background — placed at y=0 (original tFPDF used y=-3; all text offsets below compensate)
+  // Background: CAA5012 Issue 3 (Oct 2026), rendered at 300dpi from
+  // public/UK CAA 5012-issue3 - Oct2026+.pdf. Coordinates below are text
+  // baselines in mm, measured from that PDF (dotted line yMax - 1mm).
   pdf.addImage(bgData, 'PNG', 0, 0, 210, 297)
 
   pdf.setFont('helvetica', 'bold')
   pdf.setFontSize(11)
   pdf.setTextColor(0, 0, 0)
 
-  // tFPDF coords → jsPDF: add +5 for 10mm cell centering, then -3 for missing background offset = +2
-  // Coordinates from generate_CAA_5012_utf-8.php SetXY(x, y) + Cell(0, 10, text)
-  pdf.text(p.forenames, 60,  98.4)   // SetXY(60, 89)
-  pdf.text(p.surname,  129,  98.4)   // SetXY(129, 89)
+  // Section 1: applicant details
+  pdf.text(p.forenames, 60,  98.8)
+  pdf.text(p.surname,  130,  98.8)
 
-  pdf.text(`${p.forenames} ${p.surname}`,  45, 169.6)  // SetXY(45, 160)
-  pdf.text(p.evaluator,                    15, 177.6)  // SetXY(15, 168)
-  pdf.text(p.dateOfAssessment,             65, 185)  // SetXY(65, 175)
+  // Section 3: testing body certification
+  pdf.text(`${p.forenames} ${p.surname}`,  46, 163.3)
+  pdf.text(p.evaluator,                    15, 171.4)
+  pdf.text(p.dateOfAssessment,             64, 179.5)
 
-  // Level tick — X mark in the appropriate column
-  const levelX: Record<string, number> = { '4': 31, '5': 78, '6': 119 }
-  pdf.text('X', levelX[p.level], 204)  // SetXY(lx, 194)
+  // Level tick: X centred in the box (boxes span y 193.6–198.0)
+  const levelX: Record<string, number> = { '4': 32.9, '5': 80.6, '6': 121.3 }
+  pdf.text('X', levelX[p.level], 197.2, { align: 'center' })
 
-  pdf.text('TYRONE BISHOP', 71, 247)  // SetXY(71, 237)
-  pdf.text('GBR-LTB-0002',  93, 255)  // SetXY(93, 245)
-  pdf.text('BEN RIMRON',    78, 262)  // SetXY(78, 252)
-  pdf.text(p.dateOfIssue,  148, 276)  // SetXY(148, 266)
+  pdf.setFontSize(8)
+  pdf.text('LENGUAX ENGLISH LANGUAGE TRAINING, TESTING AND RESEARCH LTD', 70, 218.3)
+  pdf.setFontSize(11)
+  pdf.text('GBR-LTB-0002',  90, 227.4)   // Language Testing Body UK Approval Number
+  pdf.text('BEN RIMRON',   107, 236.7)   // Authorised signatory
+  pdf.text(p.dateOfIssue,  169, 248.1)   // Date
 
-  pdf.addImage(sigData,   'PNG', 70, 258, 50, 25)
-  pdf.addImage(stampData, 'PNG', 120, 223, 28, 43)
+  pdf.addImage(sigData,   'PNG', 108, 230, 50, 25)
+  pdf.addImage(stampData, 'PNG', 170, 200, 25, 38)
 
   return pdf
 }
