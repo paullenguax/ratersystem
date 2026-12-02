@@ -120,7 +120,7 @@ Any already-active user can reset their own password anytime via "Forgot passwor
 
 **Lenguax certs** — jsPDF, A4, mm units; template JPGs from `public/` or Firebase Storage override via `cert_config/templates`
 
-**CAA 5012** — jsPDF image overlay on `CAA5012_BLANK.png`, which is the CAA's **Issue 3 (Oct 2026)** form rendered at 300dpi from `public/UK CAA 5012-issue3 - Oct2026+.pdf`. Section 3 is now "Language Testing Body": Lenguax name, approval number GBR-LTB-0002, authorised signatory Ben Rimron (the Issue 2 "Head of Language School" field is gone). If the CAA reissues the form, re-render the PNG at 300dpi and re-measure coordinates with `pdftotext -bbox`.
+**CAA 5012** — jsPDF image overlay on `CAA5012_ISSUE3_BLANK.png`, which is the CAA's **Issue 3 (Oct 2026)** form rendered at 300dpi from `public/UK CAA 5012-issue3 - Oct2026+.pdf`. Section 3 is now "Language Testing Body": Lenguax name, approval number GBR-LTB-0002, authorised signatory Ben Rimron (the Issue 2 "Head of Language School" field is gone). If the CAA reissues the form, re-render the PNG at 300dpi and re-measure coordinates with `pdftotext -bbox`. Always give a new background a new filename: static files are served `immutable` with a 1-year max-age, so browsers never re-fetch a same-named PNG.
 
 **DGAC 87i-Formlic** — pdf-lib AcroForm field filling on `87iFormlic.pdf`; page 2 has hardcoded X ticks + signature/stamp overlays
 

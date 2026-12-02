@@ -33,7 +33,7 @@ Self-serve exam entry (`/take-test` → Canvas SSO with `state=self_serve` → `
 ## PDF generation
 
 - **Lenguax certs** — jsPDF, A4 mm; `resolveTemplateUrl` in `certGen.ts` checks `cert_config/templates` for Storage URL overrides before falling back to `public/` templates. Used by both `CertificatesPage` and `ValidatePage`.
-- **CAA 5012** — jsPDF image overlay on `CAA5012_BLANK.png`
+- **CAA 5012** — jsPDF image overlay on `CAA5012_ISSUE3_BLANK.png` (new backgrounds need a new filename — public/ assets are cached immutable)
 - **DGAC 87i-Formlic** — pdf-lib AcroForm; page 2 overlays: X ticks at (59,151), (147,137), (15,251)mm from bottom
 
 ## Dual Firebase projects

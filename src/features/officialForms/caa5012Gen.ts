@@ -49,7 +49,7 @@ export async function buildCaa5012PDF(raw: Omit<Caa5012Params, 'forenames' | 'su
   }
 
   const [bgData, sigData, stampData] = await Promise.all([
-    loadImage(`${p.basePath}/CAA5012_BLANK.png`),
+    loadImage(`${p.basePath}/CAA5012_ISSUE3_BLANK.png`),
     loadImage(`${p.basePath}/BR_Signature_Original.png`),
     loadImage(`${p.basePath}/Lenguax-Logo-Stamp.png`),
   ])
