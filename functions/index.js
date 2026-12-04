@@ -131,11 +131,19 @@ function namesLikelyMatch(a, b) {
   return overlap >= 2 || (overlap >= 1 && Math.min(wa.length, wb.length) === 1)
 }
 
-// Resolves a Canvas identity by email, then their most-recently-started active
-// student section enrollment (with the full section + course objects, not just
-// IDs). Returns null if no Canvas account or no active section is found.
+// Resolves a Canvas identity by email, then picks the active student section
+// enrollment the self-serve exam should use. Only courses on the curated
+// allow-list (config/canvas.courses) count, so an unrelated course (Accent
+// course, a clone not yet listed) can never capture the exam. When `uid` is
+// given, sections where the rater already has a confirmed/published set are
+// passed over, so someone still active in an old Rater Course lands on their
+// current refresher. Among what's left, the newest cohort wins (section
+// start_at, then course start_at, then created_at). If every candidate is
+// finished, the newest one is returned so the caller shows "already submitted".
+// Returns null if no Canvas account or no allow-listed active section exists.
 // Shared by requestSelfAssignment and canvasAuth's self-serve auto-provisioning.
-async function resolveActiveRaterSection(email, apiToken) {
+async function resolveActiveRaterSection(email, apiToken, { uid } = {}) {
+  const db = admin.firestore()
   const searchRes = await canvasFetch(
     `/api/v1/accounts/self/users?search_term=${encodeURIComponent(email)}&per_page=10`,
     apiToken
@@ -148,38 +156,65 @@ async function resolveActiveRaterSection(email, apiToken) {
   )
   if (!canvasUser) return null
 
-  const enrollments = await canvasFetchAll(
+  const configSnap = await db.doc('config/canvas').get()
+  const knownCourseIds = new Set((configSnap.data()?.courses || []).map(c => Number(c.id)))
+
+  const enrollments = (await canvasFetchAll(
     `/api/v1/users/${canvasUser.id}/enrollments?type[]=StudentEnrollment&state[]=active&per_page=100`,
     apiToken
-  )
+  )).filter(e => knownCourseIds.has(Number(e.course_id)))
   if (enrollments.length === 0) return null
 
   const courseById = new Map()
+  const options = []
+  const seenSections = new Set()
   for (const e of enrollments) {
-    if (courseById.has(e.course_id)) continue
-    const courseRes = await canvasFetch(`/api/v1/courses/${e.course_id}`, apiToken)
-    if (courseRes.ok) courseById.set(e.course_id, await courseRes.json())
+    if (seenSections.has(e.course_section_id)) continue
+    seenSections.add(e.course_section_id)
+    if (!courseById.has(e.course_id)) {
+      const courseRes = await canvasFetch(`/api/v1/courses/${e.course_id}`, apiToken)
+      courseById.set(e.course_id, courseRes.ok ? await courseRes.json() : null)
+    }
+    const course = courseById.get(e.course_id)
+    if (!course) continue
+    const sectionRes = await canvasFetch(`/api/v1/sections/${e.course_section_id}`, apiToken)
+    if (!sectionRes.ok) continue
+    const section = await sectionRes.json()
+    options.push({ course, section })
   }
+  if (options.length === 0) return null
 
-  const withCourse = enrollments
-    .map(e => ({ enrollment: e, course: courseById.get(e.course_id) }))
-    .filter(x => x.course)
-    .sort((a, b) => {
-      const da = a.course.start_at || a.course.created_at || null
-      const dbb = b.course.start_at || b.course.created_at || null
-      if (da && dbb) return new Date(dbb) - new Date(da)
-      if (!da && dbb) return 1
-      if (da && !dbb) return -1
-      return 0
-    })
-  if (withCourse.length === 0) return null
+  const startOf = o => o.section.start_at || o.course.start_at || o.course.created_at || null
+  options.sort((a, b) => {
+    const da = startOf(a), dbb = startOf(b)
+    if (da && dbb) return new Date(dbb) - new Date(da)
+    if (!da && dbb) return 1
+    if (da && !dbb) return -1
+    return 0
+  })
 
-  const { enrollment, course } = withCourse[0]
-  const sectionRes = await canvasFetch(`/api/v1/sections/${enrollment.course_section_id}`, apiToken)
-  if (!sectionRes.ok) return null
-  const section = await sectionRes.json()
+  let pick = options[0]
+  if (uid && options.length > 1) {
+    const unfinished = []
+    for (const o of options) {
+      if (!(await hasFinishedSelfServeSet(db, uid, o.section.id))) unfinished.push(o)
+    }
+    if (unfinished.length > 0) pick = unfinished[0]
+  }
+  return { canvasUser, course: pick.course, section: pick.section }
+}
 
-  return { canvasUser, course, section }
+// True if the rater has a confirmed or published assignment in the session
+// tied to this Canvas section — the same test requestSelfAssignment uses to
+// say "already submitted".
+async function hasFinishedSelfServeSet(db, uid, sectionId) {
+  const sessionsSnap = await db.collection('sessions').where('canvasSectionId', '==', sectionId).limit(1).get()
+  if (sessionsSnap.empty) return false
+  const existing = await db.collection('assignments')
+    .where('raterId', '==', uid)
+    .where('sessionId', '==', sessionsSnap.docs[0].id)
+    .get()
+  return existing.docs.some(d => d.data().status === 'published' || d.data().confirmedAt)
 }
 
 // ── existing: canvasAuth ──────────────────────────────────────────────────────
@@ -274,12 +309,11 @@ exports.canvasAuth = onCall({ secrets: [CANVAS_CLIENT_SECRET] }, async (request)
     // uses), and only if nobody with a similar name already exists (that's
     // a possible-duplicate case for an admin to link manually, not something
     // to silently fork into two records).
+    // (The allow-list check now lives in resolveActiveRaterSection.)
     const apiToken = await getCanvasToken()
-    const configSnap = await db.doc('config/canvas').get()
-    const knownCourseIds = new Set((configSnap.data()?.courses || []).map(c => Number(c.id)))
 
     const resolved = await resolveActiveRaterSection(email, apiToken)
-    if (!resolved || !knownCourseIds.has(resolved.course.id)) {
+    if (!resolved) {
       throw new HttpsError('not-found', 'No RaterSystem account found for this Canvas user. Contact your administrator.')
     }
 
@@ -1246,7 +1280,7 @@ exports.requestSelfAssignment = onCall(async (request) => {
   const apiToken = await getCanvasToken()
 
   // ── 1–2. Resolve Canvas identity + their active section enrollment ────────
-  const resolved = await resolveActiveRaterSection(person.email, apiToken)
+  const resolved = await resolveActiveRaterSection(person.email, apiToken, { uid })
   if (!resolved) {
     throw new HttpsError('failed-precondition', 'Not currently enrolled in an active course section. Contact your administrator.')
   }
