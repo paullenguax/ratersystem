@@ -55,6 +55,8 @@ type Voice = 'male' | 'female'
 // ─── Language Toggles ────────────────────────────────────────────────────────
 function LanguageToggles() {
   const qc = useQueryClient()
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saving, setSaving] = useState<string | null>(null)
 
   const { data: status = {}, isLoading } = useQuery({
     queryKey: ['pron-status'],
@@ -67,12 +69,17 @@ function LanguageToggles() {
   const toggle = async (code: string) => {
     const current = (status as Record<string, string>)[code] ?? 'active'
     const next = current === 'active' ? 'coming_soon' : 'active'
-    await setDoc(
-      doc(db, 'pronunciation_config', 'status'),
-      { ...status, [code]: next },
-      { merge: true }
-    )
-    qc.invalidateQueries({ queryKey: ['pron-status'] })
+    setSaving(code)
+    setSaveError(null)
+    try {
+      await setDoc(doc(db, 'pronunciation_config', 'status'), { [code]: next }, { merge: true })
+      await qc.invalidateQueries({ queryKey: ['pron-status'] })
+    } catch (e) {
+      // Used to fail silently (e.g. when Firestore rules refused the write)
+      setSaveError(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setSaving(null)
+    }
   }
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>
@@ -86,6 +93,7 @@ function LanguageToggles() {
         </a>.
         Changes take effect immediately.
       </p>
+      {saveError && <p className="text-sm text-red-600">{saveError}</p>}
       {LANGUAGES.map(({ code, name, flag }) => {
         const s = (status as Record<string, string>)[code] ?? 'active'
         const active = s !== 'coming_soon'
@@ -98,7 +106,8 @@ function LanguageToggles() {
             </div>
             <button
               onClick={() => void toggle(code)}
-              className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+              disabled={saving === code}
+              className={`disabled:opacity-50 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
                 active
                   ? 'bg-green-50 text-green-700 border-green-200 hover:bg-green-100'
                   : 'bg-gray-50 text-gray-500 border-gray-200 hover:bg-gray-100'

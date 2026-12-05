@@ -252,5 +252,15 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // ── pronunciation_config ──────────────────────────────────────────────────
+    // Language on/off status for the public pronunciation charts
+    // (lenguax.com/pronunciation). The public site reads it without signing in;
+    // only the admin Language Toggles (PronunciationAdminPage.tsx) write it.
+
+    match /pronunciation_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
   }
 }
