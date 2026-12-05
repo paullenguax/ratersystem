@@ -57,5 +57,7 @@ page (and viewed live on **Statistics**).
   image, display image or source (PSD) artwork. New certificates and the
   public validation page use the change straight away.
 - **Pronunciation Tool**: admin for the pronunciation charts at
-  `lenguax.com/pronunciation/`. It manages each language's status, checks
-  storage for missing audio files, and generates voice-actor scripts.
+  `lenguax.com/pronunciation/`. It switches languages between Active and
+  Coming soon, uploads and lists the audio files, and generates
+  voice-actor scripts with the exact filenames. See **Pronunciation
+  charts**.

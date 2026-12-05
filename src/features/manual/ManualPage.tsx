@@ -43,6 +43,7 @@ const SECTIONS: Section[] = [
   { slug: 'benchmark', title: 'Benchmark Check', file: 'benchmark.md', roles: ['admin'] },
   { slug: 'practice-sessions', title: 'Practice Sessions', file: 'practice-sessions.md', roles: ['admin'] },
   { slug: 'test-versions', title: 'Test Versions', file: 'test-versions.md', roles: ['admin'] },
+  { slug: 'pronunciation', title: 'Pronunciation charts', file: 'pronunciation.md', roles: ['admin'] },
   { slug: 'admin-tools', title: 'Admin tools', file: 'admin-tools.md', roles: ['admin'] },
 ]
 

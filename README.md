@@ -61,7 +61,7 @@ Role is determined by the `people` Firestore collection — the doc ID **must** 
 | `cert_config/templates` | Storage URL overrides per cert type |
 | `benchmark_items` | MCQ items for Benchmark Check — vocabulary/structure/comprehension constructs, reading/listening modalities |
 | `benchmark_results` / `benchmark_flags` | Candidate results and item flags from Benchmark Check (separate `lenguax-benchmark-32392` project, not this one — admin reads require the `mintBenchmarkAdminToken` auth bridge) |
-| `pronunciation_config/status` | Active languages for GPronTool |
+| `pronunciation_config/status` | Language status for GPronTool (`active` / `coming_soon` per language code). Public read (the charts site reads it signed out), admin write; written by Language Toggles on `/admin/pronunciation`. The Script Generator there takes audio filenames and schwa flags from the live `lenguax.com/pronunciation/phonemes.json`, never builds them itself |
 | `config/canvas` | Canvas API token, `courses` (curated `{id, name}[]` allow-list — drives Canvas Sync, self-serve gating, and the enroll wizard's course/section picker), `notificationEmail` for self-serve alerts |
 | `canvasEnrollmentLog` | Unified log of Canvas enrollments from both WooCommerce (`CanvasCohortEnrollment` WP plugin) and the manual `/admin/canvas-enroll` wizard |
 | `course_materials` | Trainer-only course notes/handouts: uploaded files (Storage `course-materials/`) or in-app markdown; shared per course type or per run |
@@ -1603,4 +1603,4 @@ sidebar as "User Manual".
 
 ## Last updated
 
-2026-12-04
+2026-12-05 (pronunciation: Firestore rule, toggle errors, script generator, manual page)
