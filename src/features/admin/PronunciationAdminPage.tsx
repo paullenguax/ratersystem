@@ -11,6 +11,9 @@ interface PhonemeCell {
   example: string
   highlighted: string
   needsSchwa: boolean
+  // Sounds said around this one when recording ('ə' = "uh"), from GPronTool's
+  // src/schwa.js via phonemes.json. Missing in older JSON (then needsSchwa).
+  frame?: { before: string; after: string }
   // Written by GPronTool/generate-phonemes-json.js from src/audioIds.js — the same
   // names the app requests. Without the "-{voice}.mp3" suffix. Missing in old JSON.
   phonemeFile?: string
@@ -307,6 +310,15 @@ function generatePack(langCode: string, lang: LangData, voice: Voice) {
   let n = 0
   const sep = '='.repeat(70)
   actorLines.push('', sep, `${lang.name.toUpperCase()} – ${voice.toUpperCase()} VOICE`, sep, '')
+  actorLines.push(
+    'For each item: (a) say the word naturally, then (b) say the sound.',
+    'Where (b) shows extra letters, say them too, smoothly, as one breath:',
+    '  "p-uh"   = the sound followed by a short, relaxed "uh"',
+    '  "uh-ng"  = a short "uh" leading into the sound',
+    '  "a-pp-a" = the sound held long between two "a" vowels',
+    'Leave about a second of silence between recordings.',
+    '',
+  )
 
   for (const section of lang.sections) {
     actorLines.push(`\n### ${section.title} ###`)
@@ -334,12 +346,15 @@ function generatePack(langCode: string, lang: LangData, voice: Voice) {
           ? `  a) Say the word: **${shown}**   → ${wordFile}`
           : `  a) (word "${shown}" already recorded above)`)
       }
-      actorLines.push(
-        `  ${type === 'tone' ? 'a' : 'b'}) ${type === 'tone' ? `Say: **${shown}**` : `Say the isolated sound: **-${phonemeSound}-** [${cell.ipa}]`}` +
-        (cell.needsSchwa ? ` (add a quick "uh" after: ${phonemeSound}-uh)` : '') +
-        (type === 'tone' ? '  [focus on the pitch contour]' : '') +
-        `   → ${phonemeFile}`
-      )
+      const frame = cell.frame ?? { before: '', after: cell.needsSchwa ? 'ə' : '' }
+      const framed = [frame.before, phonemeSound, frame.after]
+        .filter(Boolean).map(x => (x === 'ə' ? 'uh' : x)).join('-')
+      const soundLine = type === 'tone'
+        ? `Say: **${shown}**  [focus on the pitch contour]`
+        : frame.before || frame.after
+          ? `Say the sound [${cell.ipa}] as: **${framed}**`
+          : `Say the sound on its own: **-${phonemeSound}-** [${cell.ipa}]`
+      actorLines.push(`  ${type === 'tone' ? 'a' : 'b'}) ${soundLine}   → ${phonemeFile}`)
       actorLines.push('')
 
       csvLines.push(`"${lang.name}","${section.title}",${type},"${cell.ipa}","${shown}","${phonemeSound}","${emphasis}","${phonemeFile}"`)

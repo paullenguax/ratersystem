@@ -39,12 +39,21 @@ Work through one language at a time.
      each recording follows the →.
    - **Filename list** (`.csv`): one row per recording, for whoever edits
      and names the audio.
-3. **Record.** For each item the actor says the word, then the sound on
-   its own. Most consonants are said with a short "uh" after them
-   (p-uh, t-uh), as the script shows, because they can't be heard clearly
-   alone. Sibilants (s, z, sh and similar), vowels and tones are said on
-   their own. A word used for two sounds is listed once; the second item
-   says it's already recorded.
+3. **Record.** For each item the actor says the word, then the sound.
+   The script tells them exactly how to say each sound:
+   - **p-uh**: most consonants, with a short "uh" after, because they
+     can't be heard clearly alone.
+   - **-s-**: sibilants (s, z, sh and similar), vowels and tones, said on
+     their own.
+   - **uh-ng**: ŋ (as in *sing*), with the "uh" before, because it never
+     starts a word.
+   - **a-pp-a**: long (double) consonants, held between two "a" vowels.
+   - **a-n-pa**, **a-n-ta** …: the Japanese ん sounds, which only occur
+     before another consonant or at the end of a word.
+
+   The chart shows the same thing: the extra sounds flash up next to the
+   symbol when it plays. A word used for two sounds is listed once; the
+   second item says it's already recorded.
 4. **Name and upload.** Name each MP3 exactly as the script or CSV says,
    then upload it on **Audio Manager**. Names must match exactly or the
    chart won't find the file.
