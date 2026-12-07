@@ -12,6 +12,7 @@ import type { Assignment, Test, Score } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { IcaoSliders, DIMENSIONS, type DimScores } from './IcaoSliders'
+import { PreviousSetReview, PreviousSetReviewList } from './PreviousSetReview'
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -146,6 +147,8 @@ export function ScoringPage() {
   // shows whether you're looking at your edit or the untouched original.
   const [editedThisSession, setEditedThisSession] = useState<Set<string>>(new Set())
   const audioRef = useRef<HTMLAudioElement>(null)
+  // A released-feedback set the rater is looking back over (read-only)
+  const [reviewOpen, setReviewOpen] = useState<Assignment | null>(null)
 
   const { data: assignments = [], isLoading } = useQuery({
     queryKey: ['my-assignments', user?.uid],
@@ -405,10 +408,19 @@ export function ScoringPage() {
     )
   }
 
+  if (!assignment && reviewOpen) {
+    return (
+      <div className="max-w-2xl">
+        <PreviousSetReview assignment={reviewOpen} anonymise={isTraineeExam} onBack={() => setReviewOpen(null)} />
+      </div>
+    )
+  }
+
   if (!assignment) {
     return (
       <div className="max-w-2xl space-y-4">
         <h1 className="text-2xl font-semibold">My Assignments</h1>
+        {user && <PreviousSetReviewList uid={user.uid} onOpen={setReviewOpen} />}
         <AssignmentList assignments={assignments} onSelect={openAssignment} />
       </div>
     )

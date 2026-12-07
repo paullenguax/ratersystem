@@ -36,6 +36,21 @@ export interface Assignment {
   category?: 'rater_course' | 'standardization'
   confirmedAt?: Timestamp
   createdAt?: Timestamp
+  // Feedback released to the rater after review (AssignmentReviewPage →
+  // "Feedback for rater"). Holds only the admin-approved flags — never the
+  // reference levels they were derived from — because the rater can read
+  // her own assignment doc. Absent = nothing released.
+  review?: AssignmentReview
+}
+
+export type ReviewKey =
+  'pronunciation' | 'structure' | 'vocabulary' | 'fluency' | 'comprehension' | 'interactions' | 'overall'
+export type ReviewFlag = 'in_line' | 'lenient' | 'harsh' | 'very_lenient' | 'very_harsh'
+
+export interface AssignmentReview {
+  releasedAt: Timestamp
+  // testDocId → criterion → flag; a missing key means "show no indicator"
+  flags: Record<string, Partial<Record<ReviewKey, ReviewFlag>>>
 }
 
 export interface Session {

@@ -8,6 +8,7 @@ import { formatTestNumber } from '@/lib/testNumber'
 import type { Assignment, Person, Score, StandardizationScore, Test } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { RaterFeedbackPanel } from './RaterFeedbackPanel'
 
 // Score and StandardizationScore share every field this page reads
 // (dims/overallLevel/raterId/raterName/testDocId/assignmentId) — the only
@@ -401,6 +402,16 @@ export function AssignmentReviewPage() {
           </tbody>
         </table>
       </div>
+
+      {(assignment.category ?? 'rater_course') === 'rater_course' && (
+        <RaterFeedbackPanel
+          assignment={assignment}
+          tests={tests}
+          raterScoreMap={raterScoreMap}
+          allTestScores={allTestScores}
+          seniorIds={srRaterIds}
+        />
+      )}
     </div>
   )
 }
