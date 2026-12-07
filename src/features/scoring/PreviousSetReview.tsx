@@ -3,32 +3,47 @@ import { collection, getDocs, query, where } from 'firebase/firestore'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
 import { db } from '@/lib/firebase'
+import { fetchAssignmentTests } from '@/lib/safeTests'
 import type { Assignment, ReviewKey, Score, Test } from '@/types'
 import { Button } from '@/components/ui/button'
 import { FLAG_META, REVIEW_KEYS } from './reviewFlags'
 
-// The rater's read-only look back at a set the admin has released feedback
-// on (assignment.review). Shows their own scores and the admin-approved
-// indicators only; the reference levels never reach this page.
+// The rater's read-only look back at a finished set: their own scores and
+// the recordings, plus the admin-approved indicators once feedback has been
+// released (assignment.review). The reference levels never reach this page.
 
-async function fetchReviewedAssignments(uid: string): Promise<Assignment[]> {
+// Viewable = submitted and not yet published, or feedback released on it.
+// requestSelfAssignment in functions/index.js applies the same rule when
+// /take-test finds the rater has already finished.
+export function isReviewable(a: Assignment) {
+  if ((a.category ?? 'rater_course') !== 'rater_course') return false
+  return Boolean(a.review) || (Boolean(a.confirmedAt) && a.status !== 'published')
+}
+
+async function fetchViewableSets(uid: string): Promise<Assignment[]> {
   const snap = await getDocs(query(collection(db, 'assignments'), where('raterId', '==', uid)))
+  const millis = (a: Assignment) => a.review?.releasedAt?.toMillis() ?? a.confirmedAt?.toMillis() ?? 0
   return snap.docs
     .map(d => ({ id: d.id, ...d.data() }) as Assignment)
-    .filter(a => a.review && (a.category ?? 'rater_course') === 'rater_course')
-    .sort((a, b) => b.review!.releasedAt.toMillis() - a.review!.releasedAt.toMillis())
+    .filter(isReviewable)
+    .sort((a, b) => millis(b) - millis(a))
+}
+
+export function useViewableSets(uid: string | undefined) {
+  return useQuery({
+    queryKey: ['my-viewable-sets', uid],
+    queryFn: () => fetchViewableSets(uid!),
+    enabled: !!uid,
+  })
 }
 
 async function fetchReviewData(a: Assignment): Promise<{ tests: Test[]; scores: Map<string, Score> }> {
-  const [testSnap, scoreSnap] = await Promise.all([
-    getDocs(collection(db, 'test_bank')),
-    getDocs(query(collection(db, 'scores'), where('assignmentId', '==', a.id))),
+  const [tests, scoreSnap] = await Promise.all([
+    fetchAssignmentTests(a.id),
+    // raterId filter: the rules only let a rater read their own scores
+    getDocs(query(collection(db, 'scores'), where('assignmentId', '==', a.id), where('raterId', '==', a.raterId))),
   ])
-  // Same order as the scoring player, so Candidate A here is Candidate A there
-  const tests = testSnap.docs
-    .map(d => ({ id: d.id, ...d.data() }) as Test)
-    .filter(t => a.testDocIds.includes(t.id))
-    .sort((x, y) => (x.testId ?? 999) - (y.testId ?? 999))
+  // fetchAssignmentTests sorts as the player does, so Candidate A matches
   const scores = new Map<string, Score>()
   scoreSnap.docs.forEach(d => {
     const s = { id: d.id, ...d.data() } as Score
@@ -42,24 +57,22 @@ function scoreFor(s: Score, key: ReviewKey) {
 }
 
 export function PreviousSetReviewList({ uid, onOpen }: { uid: string; onOpen: (a: Assignment) => void }) {
-  const { data: reviewed = [] } = useQuery({
-    queryKey: ['my-reviews', uid],
-    queryFn: () => fetchReviewedAssignments(uid),
-  })
-
-  if (!reviewed.length) return null
+  const { data: sets = [] } = useViewableSets(uid)
+  if (!sets.length) return null
 
   return (
     <div className="space-y-3">
-      {reviewed.map(a => (
+      {sets.map(a => (
         <button
           key={a.id}
           onClick={() => onOpen(a)}
           className="w-full text-left rounded-lg border border-primary/40 bg-primary/5 p-4 hover:bg-primary/10 transition-colors"
         >
-          <p className="font-medium">Review your previous set</p>
+          <p className="font-medium">{a.review ? 'Feedback on your submitted set' : 'Your submitted set'}</p>
           <p className="text-sm text-muted-foreground mt-0.5">
-            {a.sessionName} · listen again and see how your scores compared
+            {a.sessionName} · {a.review
+              ? 'listen again and see how your scores compared'
+              : 'view only: listen again and see the scores you gave'}
           </p>
         </button>
       ))}
@@ -86,11 +99,13 @@ export function PreviousSetReview({ assignment, anonymise, onBack }: {
         </Button>
       </div>
       <div>
-        <h1 className="text-2xl font-semibold">Review your previous set</h1>
+        <h1 className="text-2xl font-semibold">{assignment.review ? 'Feedback on your submitted set' : 'Your submitted set'}</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          {assignment.sessionName}. Listen to each recording again alongside the scores you gave.
-          The indicators show where your scores were in line with the expected level and where they were
-          harsher or more lenient. See your trainer's email for detailed comments.
+          {assignment.sessionName}. Your scores are submitted and can no longer be changed, but you can
+          listen to each recording again alongside the scores you gave.{' '}
+          {assignment.review
+            ? <>The indicators show where your scores were in line with the expected level and where they were harsher or more lenient. See your trainer's email for detailed comments.</>
+            : <>We'll be in touch with your feedback.</>}
         </p>
       </div>
 

@@ -6,6 +6,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Pencil } from 'lucide-react'
 import { db } from '@/lib/firebase'
+import { fetchAssignmentTests } from '@/lib/safeTests'
 import { formatTestNumber } from '@/lib/testNumber'
 import { useAuth } from '@/context/AuthContext'
 import type { Assignment, Test, StandardizationScore } from '@/types'
@@ -57,16 +58,9 @@ async function fetchMyAssignments(uid: string): Promise<Assignment[]> {
     .sort((a, b) => a.sessionName.localeCompare(b.sessionName))
 }
 
-async function fetchTestsForAssignment(testDocIds: string[]): Promise<Test[]> {
-  const snap = await getDocs(collection(db, 'test_bank'))
-  return snap.docs
-    .map(d => ({ id: d.id, ...d.data() }) as Test)
-    .filter(t => testDocIds.includes(t.id))
-    .sort((a, b) => (a.testId ?? 999) - (b.testId ?? 999))
-}
-
-async function fetchExistingScores(assignmentId: string): Promise<Map<string, StandardizationScore>> {
-  const snap = await getDocs(query(collection(db, 'standardization_scores'), where('assignmentId', '==', assignmentId)))
+// raterId filter: the rules only let a rater read their own scores
+async function fetchExistingScores(assignmentId: string, raterId: string): Promise<Map<string, StandardizationScore>> {
+  const snap = await getDocs(query(collection(db, 'standardization_scores'), where('assignmentId', '==', assignmentId), where('raterId', '==', raterId)))
   const map = new Map<string, StandardizationScore>()
   snap.docs.forEach(d => {
     const s = { id: d.id, ...d.data() } as StandardizationScore
@@ -147,8 +141,8 @@ export function StandardizationPlayerPage() {
   async function openAssignment(a: Assignment) {
     setLoadingPlayer(true)
     const [ts, sc] = await Promise.all([
-      fetchTestsForAssignment(a.testDocIds),
-      fetchExistingScores(a.id),
+      fetchAssignmentTests(a.id),
+      fetchExistingScores(a.id, a.raterId),
     ])
     setTests(ts)
     setExistingScores(sc)

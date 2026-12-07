@@ -7,12 +7,13 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Pencil } from 'lucide-react'
 import { db } from '@/lib/firebase'
+import { fetchAssignmentTests } from '@/lib/safeTests'
 import { useAuth } from '@/context/AuthContext'
 import type { Assignment, Test, Score } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { IcaoSliders, DIMENSIONS, type DimScores } from './IcaoSliders'
-import { PreviousSetReview, PreviousSetReviewList } from './PreviousSetReview'
+import { PreviousSetReview, PreviousSetReviewList, useViewableSets } from './PreviousSetReview'
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -50,16 +51,9 @@ async function fetchMyAssignments(uid: string): Promise<Assignment[]> {
     .sort((a, b) => a.sessionName.localeCompare(b.sessionName))
 }
 
-async function fetchTestsForAssignment(testDocIds: string[]): Promise<Test[]> {
-  const snap = await getDocs(collection(db, 'test_bank'))
-  return snap.docs
-    .map(d => ({ id: d.id, ...d.data() }) as Test)
-    .filter(t => testDocIds.includes(t.id))
-    .sort((a, b) => (a.testId ?? 999) - (b.testId ?? 999))
-}
-
-async function fetchExistingScores(assignmentId: string): Promise<Map<string, Score>> {
-  const snap = await getDocs(query(collection(db, 'scores'), where('assignmentId', '==', assignmentId)))
+// raterId filter: the rules only let a rater read their own scores
+async function fetchExistingScores(assignmentId: string, raterId: string): Promise<Map<string, Score>> {
+  const snap = await getDocs(query(collection(db, 'scores'), where('assignmentId', '==', assignmentId), where('raterId', '==', raterId)))
   const map = new Map<string, Score>()
   snap.docs.forEach(d => {
     const s = { id: d.id, ...d.data() } as Score
@@ -112,7 +106,10 @@ export function ScoringPage() {
   const { user, role } = useAuth()
   const queryClient = useQueryClient()
   const location = useLocation()
-  const autoOpenAssignmentId = (location.state as { assignmentId?: string } | null)?.assignmentId
+  const routeState = location.state as { assignmentId?: string; reviewAssignmentId?: string } | null
+  // From /take-test: a set to start or continue, or a finished set to view
+  const autoOpenAssignmentId = routeState?.assignmentId
+  const autoReviewAssignmentId = routeState?.reviewAssignmentId
   // Trainees are always here to sit their rater/refresher course exam — hide
   // candidate-identifying info so they can't cross-reference which specific
   // recordings they were assigned. Admins/senior raters scoring elsewhere
@@ -149,6 +146,13 @@ export function ScoringPage() {
   const audioRef = useRef<HTMLAudioElement>(null)
   // A released-feedback set the rater is looking back over (read-only)
   const [reviewOpen, setReviewOpen] = useState<Assignment | null>(null)
+  // A resit arriving from /take-test while an earlier set in the same event
+  // is still viewable: offer to look back at it before starting.
+  const [resitChoice, setResitChoice] = useState<{ target: Assignment; previous: Assignment } | null>(null)
+  // The route-state auto-open runs once. It used to re-fire whenever the
+  // player closed, which left a just-confirmed set on "Loading…" (confirmed
+  // sets drop out of the list it searches).
+  const [autoHandled, setAutoHandled] = useState(false)
 
   const { data: assignments = [], isLoading } = useQuery({
     queryKey: ['my-assignments', user?.uid],
@@ -159,8 +163,8 @@ export function ScoringPage() {
   async function openAssignment(a: Assignment) {
     setLoadingPlayer(true)
     const [ts, sc] = await Promise.all([
-      fetchTestsForAssignment(a.testDocIds),
-      fetchExistingScores(a.id),
+      fetchAssignmentTests(a.id),
+      fetchExistingScores(a.id, a.raterId),
     ])
     setTests(ts)
     setExistingScores(sc)
@@ -172,12 +176,24 @@ export function ScoringPage() {
     setLoadingPlayer(false)
   }
 
-  // Auto-open the assignment the self-serve flow just created, once it's loaded
+  const { data: viewableSets = [], isLoading: loadingViewable } = useViewableSets(user?.uid)
+
+  // Act on what /take-test sent us here for, once the lists have loaded
   useEffect(() => {
-    if (!autoOpenAssignmentId || assignment) return
-    const match = assignments.find(a => a.id === autoOpenAssignmentId)
-    if (match) openAssignment(match)
-  }, [autoOpenAssignmentId, assignment, assignments]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (autoHandled || isLoading || loadingViewable) return
+    if (autoReviewAssignmentId) {
+      const match = viewableSets.find(a => a.id === autoReviewAssignmentId)
+      if (match) setReviewOpen(match)
+    } else if (autoOpenAssignmentId) {
+      const match = assignments.find(a => a.id === autoOpenAssignmentId)
+      if (match) {
+        const previous = viewableSets.find(v => v.sessionId === match.sessionId && v.id !== match.id)
+        if (previous) setResitChoice({ target: match, previous })
+        else openAssignment(match)
+      }
+    }
+    setAutoHandled(true)
+  }, [autoHandled, isLoading, loadingViewable, autoOpenAssignmentId, autoReviewAssignmentId, assignments, viewableSets]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const test = tests[currentIdx]
@@ -393,7 +409,7 @@ export function ScoringPage() {
 
   if (!user) return null
 
-  const waitingForAutoOpen = !!autoOpenAssignmentId && !assignment
+  const waitingForAutoOpen = !autoHandled && !!(autoOpenAssignmentId || autoReviewAssignmentId)
 
   // isLoading reflects the outer "my assignments" list query, which gets
   // invalidated (and silently refetches in the background) the moment the
@@ -404,6 +420,22 @@ export function ScoringPage() {
     return (
       <div className="flex items-center justify-center py-20">
         <p className="text-muted-foreground text-sm">Loading…</p>
+      </div>
+    )
+  }
+
+  if (!assignment && !reviewOpen && resitChoice) {
+    return (
+      <div className="max-w-2xl space-y-4">
+        <h1 className="text-2xl font-semibold">Your new set is ready</h1>
+        <p className="text-sm text-muted-foreground">
+          Before you start, you can look back at the set you submitted earlier: listen to the recordings again
+          {resitChoice.previous.review ? ' and see how your scores compared' : ' alongside the scores you gave'}.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setReviewOpen(resitChoice.previous)}>Review previous set</Button>
+          <Button onClick={() => { const t = resitChoice.target; setResitChoice(null); openAssignment(t) }}>Start new set</Button>
+        </div>
       </div>
     )
   }

@@ -51,43 +51,79 @@ service cloud.firestore {
     }
 
     // ── assignments ───────────────────────────────────────────────────────────
-    // Raters can read their own assignments and update status/notes.
-    // Admins can read/write all.
+    // Raters read their own. Their only writes are the two the players make —
+    // status → submitted, and the confirmedAt lock — and nothing once the set
+    // is confirmed or published (they used to be able to change any field,
+    // e.g. clear confirmedAt). Admins can read/write all.
+
+    function isOpenOwnAssignment(a) {
+      return isSignedIn() && a.raterId == request.auth.uid &&
+        a.get('confirmedAt', null) == null && a.status != 'published';
+    }
 
     match /assignments/{assignmentId} {
       allow read: if isAdmin() ||
         (isSignedIn() && resource.data.raterId == request.auth.uid);
       allow create, delete: if isAdmin();
-      allow update: if isAdmin() ||
-        (isSignedIn() && resource.data.raterId == request.auth.uid);
+      allow update: if isAdmin() || (
+        isOpenOwnAssignment(resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'confirmedAt']) &&
+        request.resource.data.status in ['pending', 'submitted']
+      );
     }
 
-    // ── scores ────────────────────────────────────────────────────────────────
+    // ── scores / standardization_scores ───────────────────────────────────────
+    // Raters read only their own scores — they used to be able to read every
+    // score, senior raters' included. They create and edit scores only for
+    // tests on their own open (unconfirmed) assignment, and edit only the
+    // score values; published, rater and test fields are admin-only.
+    // standardization_scores is kept separate so its results never mix with
+    // rater-course scores.
+
+    function ownOpenAssignmentHasTest(assignmentId, testDocId) {
+      let a = get(/databases/$(database)/documents/assignments/$(assignmentId)).data;
+      return isOpenOwnAssignment(a) && testDocId in a.testDocIds;
+    }
+
+    function isOwnNewScore() {
+      return isSignedIn() && request.resource.data.raterId == request.auth.uid &&
+        ownOpenAssignmentHasTest(request.resource.data.assignmentId, request.resource.data.testDocId);
+    }
+
+    function isOwnScoreEdit(allowedKeys) {
+      return isSignedIn() && resource.data.raterId == request.auth.uid &&
+        ownOpenAssignmentHasTest(resource.data.assignmentId, resource.data.testDocId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowedKeys);
+    }
 
     match /scores/{scoreId} {
-      allow read: if isSignedIn();
-      allow create: if isAdmin() ||
-        (isSignedIn() && request.resource.data.raterId == request.auth.uid);
-      allow update, delete: if isAdmin() ||
+      allow read: if isAdmin() ||
         (isSignedIn() && resource.data.raterId == request.auth.uid);
+      allow create: if isAdmin() || (isOwnNewScore() && request.resource.data.published == false);
+      allow update: if isAdmin() || (
+        resource.data.get('published', false) == false &&
+        isOwnScoreEdit(['pronunciation', 'structure', 'vocabulary', 'fluency', 'comprehension', 'interactions', 'overallLevel'])
+      );
+      allow delete: if isAdmin();
     }
 
-    // ── standardization_scores ────────────────────────────────────────────────
-    // Same access pattern as scores — kept as a separate collection so
-    // standardization results never mix with rater-course scores.
-
     match /standardization_scores/{scoreId} {
-      allow read: if isSignedIn();
-      allow create: if isAdmin() ||
-        (isSignedIn() && request.resource.data.raterId == request.auth.uid);
-      allow update, delete: if isAdmin() ||
+      allow read: if isAdmin() ||
         (isSignedIn() && resource.data.raterId == request.auth.uid);
+      allow create: if isAdmin() || isOwnNewScore();
+      allow update: if isAdmin() ||
+        isOwnScoreEdit(['pronunciation', 'structure', 'vocabulary', 'fluency', 'comprehension', 'interactions', 'overallLevel', 'comments']);
+      allow delete: if isAdmin();
     }
 
     // ── test_bank ─────────────────────────────────────────────────────────────
+    // Admins and trainers only: it holds reference levels (benchmark,
+    // calibrated*), difficulty and anchor flags. Raters get the safe fields of
+    // their own assigned tests through the getAssignmentTests function, and
+    // senior raters the Feedback Report list through listTestsForFeedback.
 
     match /test_bank/{testId} {
-      allow read: if isSignedIn();
+      allow read: if isTrainer();
       allow write: if isAdmin();
       // Trainers can edit a recording's teaching notes from the Teach view,
       // and nothing else on it.
@@ -111,10 +147,12 @@ service cloud.firestore {
     }
 
     // ── certificates ─────────────────────────────────────────────────────────
-    // Public read so /validate/:certNumber works without auth.
+    // Admin only. /validate/:certNumber checks number + PIN through the
+    // validateCertificate function (rate-limited); this used to be a public
+    // read of every certificate, PINs included.
 
     match /certificates/{certId} {
-      allow read: if true;
+      allow read: if isAdmin();
       allow write: if isAdmin();
     }
 
@@ -138,20 +176,17 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // ── benchmark_items ───────────────────────────────────────────────────────
-    // Public read — Benchmark Check app reads items without auth.
+    // ── benchmark_items / benchmark_results ───────────────────────────────────
+    // Leftovers: Benchmark Check and the Benchmark admin page both use the
+    // separate lenguax-benchmark-32392 project now. Were public read (answers
+    // included) and public write; locked to admin.
 
     match /benchmark_items/{itemId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow read, write: if isAdmin();
     }
 
-    // ── benchmark_results ─────────────────────────────────────────────────────
-    // Public write — Benchmark Check app submits results without auth.
-
     match /benchmark_results/{resultId} {
-      allow read: if isAdmin();
-      allow write: if true;
+      allow read, write: if isAdmin();
     }
 
     // ── practice_sessions ─────────────────────────────────────────────────────
@@ -169,9 +204,18 @@ service cloud.firestore {
     // also read their own score, which the scoring page needs to tell whether
     // they have already submitted.
 
+    // Participants (possibly anonymous) may create, and re-submit their own
+    // score values; only admins delete or change anything else. Was a public
+    // write of any field, deletes included.
     match /practice_scores/{scoreId} {
       allow read: if isAdmin() || (isSignedIn() && resource.data.raterId == request.auth.uid);
-      allow write: if true;
+      allow create: if true;
+      allow update: if isAdmin() ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'pronunciation', 'structure', 'vocabulary', 'fluency', 'comprehension',
+          'interactions', 'overallLevel', 'submittedAt'
+        ]);
+      allow delete: if isAdmin();
     }
 
     // ── storyline_tests ───────────────────────────────────────────────────────

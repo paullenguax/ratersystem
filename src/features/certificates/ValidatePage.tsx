@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams } from 'react-router-dom'
-import { collection, getDocs, query, where } from 'firebase/firestore'
-import { db } from '@/lib/firebase'
+import { httpsCallable } from 'firebase/functions'
+import { functions } from '@/lib/firebase'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { type CertTypeValue, buildCertPDF, resolveTemplateUrl } from './certGen'
@@ -16,7 +16,7 @@ interface CertRecord {
   certTypeName: string
 }
 
-type Result = { status: 'valid'; cert: CertRecord } | { status: 'invalid' } | null
+type Result = { status: 'valid'; cert: CertRecord } | { status: 'invalid' } | { status: 'error'; message: string } | null
 
 const TEMPLATE_BASE   = '/ratersystem'
 const VALIDATION_BASE = 'https://lenguax.com/ratersystem/validate'
@@ -63,13 +63,13 @@ export function ValidatePage() {
     setChecking(true)
     setResult(null)
     try {
-      const snap = await getDocs(
-        query(collection(db, 'certificates'), where('certNumber', '==', certNumber.trim().toUpperCase()))
-      )
-      if (snap.empty) { setResult({ status: 'invalid' }); return }
-      const cert = snap.docs[0].data() as CertRecord
-      if (cert.pin !== pin.trim()) { setResult({ status: 'invalid' }); return }
-      setResult({ status: 'valid', cert })
+      // Checked server-side: the certificates collection isn't publicly
+      // readable, and failed PIN attempts are rate-limited per certificate
+      const validate = httpsCallable<{ certNumber: string; pin: string }, { valid: boolean; cert?: CertRecord }>(functions, 'validateCertificate')
+      const res = await validate({ certNumber: certNumber.trim(), pin: pin.trim() })
+      setResult(res.data.valid && res.data.cert ? { status: 'valid', cert: res.data.cert } : { status: 'invalid' })
+    } catch (err) {
+      setResult({ status: 'error', message: err instanceof Error ? err.message : 'Could not check the certificate. Please try again.' })
     } finally {
       setChecking(false)
     }
@@ -167,6 +167,12 @@ export function ValidatePage() {
                 style={{ height: '520px' }}
               />
             )}
+          </div>
+        )}
+
+        {result?.status === 'error' && (
+          <div className="bg-white rounded-lg border border-red-200 shadow-sm p-4">
+            <p className="text-red-600 text-sm" role="alert">{result.message}</p>
           </div>
         )}
 

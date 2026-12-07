@@ -22,7 +22,7 @@ export function CanvasCallbackPage() {
     if (!code) { setError('No authorisation code received from Canvas.'); return }
 
     const canvasAuth = httpsCallable<{ code: string; selfServe: boolean }, { token: string }>(functions, 'canvasAuth')
-    const requestSelfAssignment = httpsCallable<Record<string, never>, { assignmentId: string; completed?: boolean; sessionName?: string }>(functions, 'requestSelfAssignment')
+    const requestSelfAssignment = httpsCallable<Record<string, never>, { assignmentId: string; completed?: boolean; sessionName?: string; reviewAssignmentId?: string | null }>(functions, 'requestSelfAssignment')
 
     canvasAuth({ code, selfServe })
       .then(result => signInWithCustomToken(auth, result.data.token))
@@ -30,7 +30,16 @@ export function CanvasCallbackPage() {
         if (isSelfServeExam) {
           const result = await requestSelfAssignment({})
           // Already confirmed for this section — nothing to open, and no new set
-          if (result.data.completed) { setCompletedSession(result.data.sessionName ?? ''); return }
+          if (result.data.completed) {
+            // Submitted but still viewable (not yet published, or feedback
+            // released): open it read-only rather than a dead-end card
+            if (result.data.reviewAssignmentId) {
+              navigate('/scoring', { replace: true, state: { reviewAssignmentId: result.data.reviewAssignmentId } })
+              return
+            }
+            setCompletedSession(result.data.sessionName ?? '')
+            return
+          }
           navigate('/scoring', { replace: true, state: { assignmentId: result.data.assignmentId } })
         } else if (practiceCode) {
           navigate(`/practice/${practiceCode}`, { replace: true })

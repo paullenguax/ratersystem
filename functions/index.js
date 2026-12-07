@@ -1316,7 +1316,27 @@ exports.requestSelfAssignment = onCall(async (request) => {
     .get()
   const inProgress = existingSnap.docs.find(d => d.data().status !== 'published' && !d.data().confirmedAt)
   if (inProgress) return { assignmentId: inProgress.id }
-  if (!existingSnap.empty) return { assignmentId: existingSnap.docs[0].id, completed: true, sessionName }
+  if (!existingSnap.empty) {
+    // A finished set stays viewable (read-only) until it's published, and
+    // afterwards too if feedback was released on it — same rule as
+    // isReviewable() in src/features/scoring/PreviousSetReview.tsx. The
+    // client opens the most recent one instead of the "already submitted"
+    // card.
+    const ms = t => (t && typeof t.toMillis === 'function' ? t.toMillis() : 0)
+    const viewable = existingSnap.docs
+      .filter(d => {
+        const a = d.data()
+        if ((a.category ?? 'rater_course') !== 'rater_course') return false
+        return Boolean(a.review) || (Boolean(a.confirmedAt) && a.status !== 'published')
+      })
+      .sort((x, y) => ms(y.data().confirmedAt) - ms(x.data().confirmedAt))
+    return {
+      assignmentId: existingSnap.docs[0].id,
+      completed: true,
+      sessionName,
+      reviewAssignmentId: viewable[0]?.id ?? null,
+    }
+  }
 
   // ── 5–6. Pick the tests and create the assignment ─────────────────────────
   const assignmentId = await createSelfServeAssignment(db, {
@@ -1923,3 +1943,88 @@ exports.getStorylineSyncData = onRequest(
     }
   }
 )
+
+// ── Test data for non-admins (security, 2026-12-07) ─────────────────────────
+// test_bank holds reference levels (benchmark, calibrated*), difficulty and
+// anchor flags, so only admins and trainers may read it directly. Raters get
+// the fields a player needs, and only for tests on their own assignment.
+const SAFE_TEST_FIELDS = ['testId', 'category', 'candidateName', 'candidateNationality', 'testType', 'recordingUrl', 'status']
+
+function safeTest(d) {
+  const data = d.data()
+  const out = { id: d.id }
+  for (const k of SAFE_TEST_FIELDS) if (data[k] !== undefined) out[k] = data[k]
+  return out
+}
+
+async function callerRole(db, uid) {
+  const snap = await db.collection('people').doc(uid).get()
+  return snap.exists ? snap.data().role : null
+}
+
+exports.getAssignmentTests = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Must be logged in')
+  const db = admin.firestore()
+  const { assignmentId } = request.data ?? {}
+  if (!assignmentId) throw new HttpsError('invalid-argument', 'assignmentId is required')
+  const aSnap = await db.collection('assignments').doc(assignmentId).get()
+  if (!aSnap.exists) throw new HttpsError('not-found', 'Assignment not found')
+  const a = aSnap.data()
+  if (a.raterId !== request.auth.uid && (await callerRole(db, request.auth.uid)) !== 'admin') {
+    throw new HttpsError('permission-denied', 'Not your assignment')
+  }
+  const ids = a.testDocIds ?? []
+  if (!ids.length) return { tests: [] }
+  const snaps = await db.getAll(...ids.map(id => db.collection('test_bank').doc(id)))
+  return { tests: snaps.filter(s => s.exists).map(safeTest) }
+})
+
+// Feedback Report (admin + senior_rater): every test, safe fields only.
+exports.listTestsForFeedback = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Must be logged in')
+  const db = admin.firestore()
+  const role = await callerRole(db, request.auth.uid)
+  if (role !== 'admin' && role !== 'senior_rater') throw new HttpsError('permission-denied', 'Not allowed')
+  const snap = await db.collection('test_bank').get()
+  return { tests: snap.docs.map(safeTest) }
+})
+
+// ── Certificate validation (security, 2026-12-07) ───────────────────────────
+// Replaces a public read of the whole certificates collection (names, numbers
+// and PINs, checked in the browser). Public, no sign-in. PINs are 4 digits,
+// so failed attempts are capped per certificate number.
+const CERT_MAX_FAILS = 10
+const CERT_WINDOW_MS = 60 * 60 * 1000
+
+exports.validateCertificate = onCall({ invoker: 'public' }, async (request) => {
+  const db = admin.firestore()
+  const certNumber = String(request.data?.certNumber ?? '').trim().toUpperCase()
+  const pin = String(request.data?.pin ?? '').trim()
+  if (!certNumber || !pin || certNumber.length > 20 || pin.length > 10) {
+    throw new HttpsError('invalid-argument', 'Certificate number and PIN are required')
+  }
+
+  const attemptsRef = db.collection('certificate_validation_attempts').doc(certNumber)
+  const attempts = (await attemptsRef.get()).data()
+  const now = Date.now()
+  const recentFails = attempts && now - attempts.windowStart < CERT_WINDOW_MS ? attempts.fails : 0
+  if (recentFails >= CERT_MAX_FAILS) {
+    throw new HttpsError('resource-exhausted', 'Too many attempts for this certificate. Try again in an hour.')
+  }
+
+  const snap = await db.collection('certificates').where('certNumber', '==', certNumber).limit(1).get()
+  const cert = snap.empty ? null : snap.docs[0].data()
+  if (!cert || String(cert.pin) !== pin) {
+    await attemptsRef.set(recentFails
+      ? { fails: recentFails + 1, windowStart: attempts.windowStart }
+      : { fails: 1, windowStart: now })
+    return { valid: false }
+  }
+  return {
+    valid: true,
+    cert: {
+      certNumber: cert.certNumber, pin: cert.pin, name: cert.name, date: cert.date,
+      certType: cert.certType, certTypeName: cert.certTypeName,
+    },
+  }
+})

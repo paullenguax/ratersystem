@@ -31,7 +31,9 @@ async function fetchAll() {
 
 async function fetchMyData(uid: string): Promise<{ assignments: Assignment[]; scoresByAssignment: Map<string, number> }> {
   const [assignSnap, scoreSnap, stdScoreSnap] = await Promise.all([
-    getDocs(collection(db, 'assignments')),
+    // Must be filtered: the rules refuse a non-admin query that could
+    // return other raters' assignments
+    getDocs(query(collection(db, 'assignments'), where('raterId', '==', uid))),
     getDocs(query(collection(db, 'scores'), where('raterId', '==', uid))),
     // Standardization work is scored into its own collection
     getDocs(query(collection(db, 'standardization_scores'), where('raterId', '==', uid))),

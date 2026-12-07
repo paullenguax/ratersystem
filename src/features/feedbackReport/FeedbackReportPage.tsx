@@ -1,9 +1,7 @@
+import { fetchTestsForFeedback } from '@/lib/safeTests'
 import { useState, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { collection, getDocs } from 'firebase/firestore'
 import { Copy, Check } from 'lucide-react'
-import { db } from '@/lib/firebase'
-import type { Test } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -31,9 +29,9 @@ export function FeedbackReportPage() {
   const [copied, setCopied]                       = useState(false)
 
   const { data: tests = [] } = useQuery({
-    queryKey: ['tests'],
-    queryFn: async () =>
-      (await getDocs(collection(db, 'test_bank'))).docs.map(d => ({ id: d.id, ...d.data() }) as Test),
+    // Own cache key: these are safe-field copies, not the admin's full tests
+    queryKey: ['feedback-tests'],
+    queryFn: fetchTestsForFeedback,
   })
 
   const sortedTests = useMemo(
