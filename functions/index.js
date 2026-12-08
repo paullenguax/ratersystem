@@ -1,3 +1,4 @@
+const crypto = require('crypto')
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https')
 const { onDocumentUpdated, onDocumentWritten } = require('firebase-functions/v2/firestore')
 const { defineSecret } = require('firebase-functions/params')
@@ -1624,13 +1625,54 @@ const STORYLINE_EMAIL_RULES = {
   connectivity_dropped:    ['ops'], // legacy name for the same concern
 }
 
+// ── Abuse limits (2026-12-08) ────────────────────────────────────────────────
+// This endpoint is public (the exported player can't hold a secret), so cap
+// what one caller can do. The per-IP request limit is deliberately generous:
+// each player window posts every 15 s and a centre may run several exams
+// behind one IP. The hard limits are on email, the part that could be
+// turned against our inboxes.
+const EVENT_STR_MAX = 300            // per context string
+const EVENT_DATA_MAX = 4000          // JSON chars per event's data
+const EVENT_IP_LIMIT = 600           // requests per IP per window
+const EVENT_IP_WINDOW_MS = 10 * 60 * 1000
+const EVENT_EMAILS_PER_REQUEST = 5
+const EVENT_EMAILS_PER_HOUR = 60     // email-sending requests per hour, all callers (≤5 emails each)
+
+const clip = (v) => (typeof v === 'string' && v ? v.slice(0, EVENT_STR_MAX) : null)
+const clipData = (d) => {
+  if (!d || typeof d !== 'object') return null
+  const json = JSON.stringify(d)
+  return json.length <= EVENT_DATA_MAX ? d : { truncated: true, preview: json.slice(0, EVENT_DATA_MAX) }
+}
+
+// Fixed-window counter in Firestore; true if this call is within `limit`.
+async function underLimit(db, docId, limit, windowMs) {
+  const ref = db.collection('rate_limits').doc(docId)
+  return db.runTransaction(async (tx) => {
+    const cur = (await tx.get(ref)).data()
+    const now = Date.now()
+    if (!cur || now - cur.windowStart >= windowMs) {
+      tx.set(ref, { count: 1, windowStart: now })
+      return true
+    }
+    if (cur.count >= limit) return false
+    tx.update(ref, { count: cur.count + 1 })
+    return true
+  })
+}
+
+function callerIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+  return fwd || req.ip || 'unknown'
+}
+
 function normalizeStorylineEvents(body) {
   const ctx = (e) => ({
-    testDisplayName: e.testDisplayName || null,
-    centreName: e.centreName || null,
-    testNumber: e.testNumber || null,
-    examinerName: e.examinerName || null,
-    candidateName: e.candidateName || null,
+    testDisplayName: clip(e.testDisplayName),
+    centreName: clip(e.centreName),
+    testNumber: clip(typeof e.testNumber === 'number' ? String(e.testNumber) : e.testNumber),
+    examinerName: clip(e.examinerName),
+    candidateName: clip(e.candidateName),
     ungated: typeof e.ungated === 'boolean' ? e.ungated : null,
     hasLiveContent: typeof e.hasLiveContent === 'boolean' ? e.hasLiveContent : null,
   })
@@ -1639,23 +1681,23 @@ function normalizeStorylineEvents(body) {
       .filter((e) => e && typeof e.event === 'string')
       .slice(0, 300)
       .map((e) => ({
-        event: e.event,
-        runId: e.runId || null,
-        playerBuild: e.playerBuild || null,
+        event: e.event.slice(0, 64),
+        runId: clip(e.runId),
+        playerBuild: clip(e.playerBuild),
         clientTs: e.clientTs || null,
         ...ctx(e),
-        data: e.data && typeof e.data === 'object' ? e.data : null,
+        data: clipData(e.data),
       }))
   }
   const { type, subtype } = body
   if (type === 'violation' || type === 'completed') {
     return [{
-      event: type === 'completed' ? 'test_finished' : (subtype || 'violation'),
+      event: type === 'completed' ? 'test_finished' : (clip(subtype) || 'violation').slice(0, 64),
       runId: null,
       playerBuild: 'legacy',
       clientTs: null,
       ...ctx(body),
-      data: body.details ? { details: body.details } : null,
+      data: body.details ? clipData({ details: body.details }) : null,
     }]
   }
   return null
@@ -1677,6 +1719,17 @@ exports.reportStorylineEvent = onRequest(
 
     const db = admin.firestore()
     try {
+      const ipKey = 'storyline_ip_' + crypto.createHash('sha256').update(callerIp(req)).digest('hex').slice(0, 32)
+      if (!(await underLimit(db, ipKey, EVENT_IP_LIMIT, EVENT_IP_WINDOW_MS))) {
+        res.status(429).send('Too many requests')
+        return
+      }
+    } catch (err) {
+      // A limiter failure must not drop real exam telemetry
+      console.error('reportStorylineEvent: rate limit check failed', err)
+    }
+
+    try {
       const writer = db.batch()
       for (const e of events) {
         writer.set(db.collection('storyline_events').doc(), {
@@ -1692,8 +1745,12 @@ exports.reportStorylineEvent = onRequest(
     }
 
     try {
-      const emailable = events.filter((e) => STORYLINE_EMAIL_RULES[e.event])
-      if (emailable.length > 0) {
+      const emailable = events
+        .filter((e) => STORYLINE_EMAIL_RULES[e.event])
+        .slice(0, EVENT_EMAILS_PER_REQUEST)
+      if (emailable.length > 0 && !(await underLimit(db, 'storyline_emails_global', EVENT_EMAILS_PER_HOUR, 60 * 60 * 1000))) {
+        console.warn('reportStorylineEvent: hourly email cap reached; events logged, no email sent')
+      } else if (emailable.length > 0) {
         const cfg = (await db.doc('config/storyline').get()).data() || {}
         const addr = { ops: cfg.notificationEmail, compliance: cfg.complianceEmail }
         // One email per recipient so ops and compliance never see each
