@@ -2011,11 +2011,43 @@ exports.getStorylineSyncData = onRequest(
 // the fields a player needs, and only for tests on their own assignment.
 const SAFE_TEST_FIELDS = ['testId', 'category', 'candidateName', 'candidateNationality', 'testType', 'recordingUrl', 'status']
 
-function safeTest(d) {
+function safeTest(d, fields = SAFE_TEST_FIELDS) {
   const data = d.data()
   const out = { id: d.id }
-  for (const k of SAFE_TEST_FIELDS) if (data[k] !== undefined) out[k] = data[k]
+  for (const k of fields) if (data[k] !== undefined) out[k] = data[k]
   return out
+}
+
+// ── Short-lived recording links (2026-12-08) ────────────────────────────────
+// test_bank.recordingUrl is a Firebase download URL whose token never
+// expires, so anyone who was ever handed one could keep it. Raters now get a
+// signed URL valid for RECORDING_LINK_HOURS instead. Signing needs the
+// functions' service account to hold "Service Account Token Creator" on
+// itself; until it does — or for recordings still in the old raterscores
+// bucket, which this project can't sign — the stored URL is returned
+// unchanged, so playback never breaks.
+const RECORDING_LINK_HOURS = 12
+
+// gs path of a download URL in our own default bucket, else null
+function ownStoragePath(url) {
+  const m = typeof url === 'string' && url.match(/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/([^/]+)\/o\/([^?]+)/)
+  if (!m || m[1] !== admin.storage().bucket().name) return null
+  return decodeURIComponent(m[2])
+}
+
+async function shortLivedUrl(url) {
+  const path = ownStoragePath(url)
+  if (!path) return url
+  try {
+    const [signed] = await admin.storage().bucket().file(path).getSignedUrl({
+      action: 'read',
+      expires: Date.now() + RECORDING_LINK_HOURS * 60 * 60 * 1000,
+    })
+    return signed
+  } catch (err) {
+    console.warn('shortLivedUrl: signing failed, returning stored URL —', err.message)
+    return url
+  }
 }
 
 async function callerRole(db, uid) {
@@ -2037,7 +2069,9 @@ exports.getAssignmentTests = onCall(async (request) => {
   const ids = a.testDocIds ?? []
   if (!ids.length) return { tests: [] }
   const snaps = await db.getAll(...ids.map(id => db.collection('test_bank').doc(id)))
-  return { tests: snaps.filter(s => s.exists).map(safeTest) }
+  const tests = snaps.filter(s => s.exists).map(s => safeTest(s))
+  await Promise.all(tests.map(async t => { if (t.recordingUrl) t.recordingUrl = await shortLivedUrl(t.recordingUrl) }))
+  return { tests }
 })
 
 // Feedback Report (admin + senior_rater): every test, safe fields only.
@@ -2047,7 +2081,8 @@ exports.listTestsForFeedback = onCall(async (request) => {
   const role = await callerRole(db, request.auth.uid)
   if (role !== 'admin' && role !== 'senior_rater') throw new HttpsError('permission-denied', 'Not allowed')
   const snap = await db.collection('test_bank').get()
-  return { tests: snap.docs.map(safeTest) }
+  // No recordings: the Feedback Report only needs to label and pick tests
+  return { tests: snap.docs.map(d => safeTest(d, SAFE_TEST_FIELDS.filter(f => f !== 'recordingUrl'))) }
 })
 
 // ── Certificate validation (security, 2026-12-07) ───────────────────────────
@@ -2088,4 +2123,49 @@ exports.validateCertificate = onCall({ invoker: 'public' }, async (request) => {
       certType: cert.certType, certTypeName: cert.certTypeName,
     },
   }
+})
+
+// ── Reissue recording access tokens (admin, 2026-12-08) ─────────────────────
+// Invalidates every permanent download link handed out before short-lived
+// links: gives each test_bank recording in our bucket a new download token
+// and rewrites its recordingUrl to match. Old links stop working at once.
+// Admins and trainers read the new URL from test_bank as usual. dryRun
+// reports what would change without changing anything.
+exports.reissueRecordingTokens = onCall({ timeoutSeconds: 540 }, async (request) => {
+  await assertAdmin(request)
+  const dryRun = request.data?.dryRun !== false
+  const db = admin.firestore()
+  const bucket = admin.storage().bucket()
+  const snap = await db.collection('test_bank').get()
+
+  let reissued = 0, foreign = 0, missing = 0, noUrl = 0
+  const failures = []
+  // One token per file: several test_bank docs can share a recording
+  // (e.g. merged duplicates), and each must end up with the same new URL.
+  const byPath = new Map()
+  for (const d of snap.docs) {
+    const url = d.data().recordingUrl
+    if (!url) { noUrl++; continue }
+    const path = ownStoragePath(url)
+    if (!path) { foreign++; continue }
+    if (!byPath.has(path)) byPath.set(path, [])
+    byPath.get(path).push(d)
+  }
+  for (const [path, docs] of byPath) {
+    const file = bucket.file(path)
+    try {
+      const [exists] = await file.exists()
+      if (!exists) { missing += docs.length; continue }
+      if (!dryRun) {
+        const token = crypto.randomUUID()
+        await file.setMetadata({ metadata: { firebaseStorageDownloadTokens: token } })
+        const newUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`
+        await Promise.all(docs.map(d => d.ref.update({ recordingUrl: newUrl })))
+      }
+      reissued += docs.length
+    } catch (err) {
+      failures.push({ testDocIds: docs.map(d => d.id), error: err.message })
+    }
+  }
+  return { dryRun, reissued, foreign, missing, noUrl, failures: failures.slice(0, 20), failureCount: failures.length }
 })

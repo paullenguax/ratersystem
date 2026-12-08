@@ -1611,6 +1611,7 @@ sidebar as "User Manual".
 - `certificates`: admin only. `/validate` calls the public `validateCertificate` function, which caps failed PIN attempts at 10 per certificate per hour (`certificate_validation_attempts`, server-only).
 - `practice_scores`: anyone may create and re-submit score values; deletes and other fields admin-only. `benchmark_items`/`benchmark_results` in this project are unused leftovers, now admin-only.
 - `canvasEnrollments` (lists a Canvas course's students and emails) now requires admin; it had no auth check until 2026-12-08.
+- Recordings: raters get 12-hour signed URLs from `getAssignmentTests` (`shortLivedUrl`); if signing fails (service account lacks Service Account Token Creator on itself) or the file is in the old `raterscores` bucket, the stored URL is returned so playback never breaks. Storage `tests/` SDK reads are admin/trainer only. Admin → Recording links runs `reissueRecordingTokens` (dry run, then real) to replace every recording's download token, one token per file, rewriting `recordingUrl`; old links stop working. Practice sessions no longer store a public `audioUrl` copy; the trainer's player reads the linked test.
 - Rules are tested against the emulator with `@firebase/rules-unit-testing` (ad hoc; not yet a committed suite).
 
 ## Last updated

@@ -118,7 +118,8 @@ function CreateDialog({
       ...(selectedTest && {
         testDocId: selectedTest.id,
         testSource: 'test_bank' as const,
-        audioUrl: selectedTest.recordingUrl,
+        // No audioUrl copy: practice_sessions is publicly readable, and the
+        // trainer's player reads the recording from test_bank (linkedTest)
         testLabel: `#${selectedTest.testId ?? '?'} — ${selectedTest.candidateName}`,
       }),
     }
@@ -216,6 +217,9 @@ function ResultsView({ session, onBack }: { session: PracticeSession; onBack: ()
     },
     enabled: !!session.testDocId,
   })
+  // Current link from the test bank; older sessions also stored a copy,
+  // which stops working once recording tokens are reissued
+  const audioSrc = linkedTest?.recordingUrl ?? session.audioUrl
 
   // Real-time listener
   useEffect(() => {
@@ -342,7 +346,7 @@ function ResultsView({ session, onBack }: { session: PracticeSession; onBack: ()
       {/* Recording — the trainer plays this here (e.g. over speakers in the
           room) for the whole group; participants only submit scores, they
           don't get their own audio player. */}
-      {session.audioUrl && (
+      {audioSrc && (
         <div className="rounded-lg bg-muted/40 p-4 space-y-2 border">
           <div className="flex items-center justify-between">
             <p className="text-xs text-muted-foreground font-medium">Recording</p>
@@ -371,7 +375,7 @@ function ResultsView({ session, onBack }: { session: PracticeSession; onBack: ()
             controls
             onLoadedMetadata={() => { if (audioRef.current) audioRef.current.playbackRate = playbackSpeed }}
             className="w-full"
-            src={session.audioUrl}
+            src={audioSrc}
             preload="metadata"
           />
         </div>

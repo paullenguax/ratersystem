@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { RecordingTokensPanel } from './RecordingTokensPanel'
 import { RefreshCw, Shuffle, Award, UserPlus, ClipboardList, Search, Mic2, Radio, History, Mail } from 'lucide-react'
 
 const tools = [
@@ -86,6 +87,7 @@ export function AdminPage() {
           </Link>
         ))}
       </div>
+      <RecordingTokensPanel />
     </div>
   )
 }
