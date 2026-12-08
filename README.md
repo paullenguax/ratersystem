@@ -1610,6 +1610,7 @@ sidebar as "User Manual".
 - `test_bank`: admins and trainers only (reference levels, difficulty, anchors). Raters get safe fields of their own assigned tests via the `getAssignmentTests` callable; Feedback Report (senior raters) uses `listTestsForFeedback` (`src/lib/safeTests.ts`).
 - `certificates`: admin only. `/validate` calls the public `validateCertificate` function, which caps failed PIN attempts at 10 per certificate per hour (`certificate_validation_attempts`, server-only).
 - `practice_scores`: anyone may create and re-submit score values; deletes and other fields admin-only. `benchmark_items`/`benchmark_results` in this project are unused leftovers, now admin-only.
+- `canvasEnrollments` (lists a Canvas course's students and emails) now requires admin; it had no auth check until 2026-12-08.
 - Rules are tested against the emulator with `@firebase/rules-unit-testing` (ad hoc; not yet a committed suite).
 
 ## Last updated

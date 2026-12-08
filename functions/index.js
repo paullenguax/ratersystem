@@ -595,7 +595,11 @@ exports.sendSignInLink = onCall({ secrets: [RESEND_API_KEY] }, async (request) =
   return { created, movedFrom, email }
 })
 
+// Admin only (Canvas Sync, Canvas Audit). Had no auth check at all until
+// 2026-12-08: anyone could list any Canvas course's students and emails
+// through our API token.
 exports.canvasEnrollments = onCall(async (request) => {
+  await assertAdmin(request)
   const { courseId } = request.data
   if (!courseId) throw new HttpsError('invalid-argument', 'Missing courseId')
 
