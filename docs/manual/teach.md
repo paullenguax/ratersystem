@@ -45,7 +45,9 @@ your own screen, where your plan, notes and everyone's names stay private.
    link** and **Results** (during a practice session), and a button for
    every document you've shown. The one the class can see is highlighted.
    Click any of them to switch, like changing tabs. **✕** takes a document
-   off the bar.
+   off the bar. During a practice session, **Copy link for chat** copies
+   the score link so you can paste it into the Zoom or Teams chat for
+   anyone scoring on a laptop rather than with the QR code.
 
 Documents you switch back to are still on the page you left them, so you
 can flick between a scale, a guide and a transcript. To move through a

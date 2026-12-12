@@ -4,14 +4,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { deleteField, doc, serverTimestamp, updateDoc } from 'firebase/firestore'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ChevronLeft, Play, Pause, FileText, NotebookPen, ExternalLink, Printer, Users, MessageSquareText, ListChecks, Presentation, Radio, Download, X, MonitorUp } from 'lucide-react'
+import { ChevronLeft, Play, Pause, FileText, NotebookPen, ExternalLink, Printer, Users, MessageSquareText, ListChecks, Presentation, Radio, Download, X, MonitorUp, Copy, Check } from 'lucide-react'
 import { db } from '@/lib/firebase'
 import type { Course, CourseMaterial, Test } from '@/types'
 import { courseDayNumbers, fetchCourses, recordingDay } from '@/lib/courses'
 import { fetchMaterials, materialDays, materialsForCourse } from '@/lib/courseMaterials'
 import { formatTestNumber } from '@/lib/testNumber'
 import { printDocument } from '@/lib/printDocument'
-import { closePracticeSession, createPracticeSession, nextRecordingOnSameLink } from '@/lib/practice'
+import { closePracticeSession, createPracticeSession, nextRecordingOnSameLink, practiceUrl } from '@/lib/practice'
 import { useClassScreen, viewableDoc, type ScreenContent, type ScreenSelection } from '@/lib/classScreen'
 import { downloadDay } from '@/lib/downloadDay'
 import { useAuth } from '@/context/AuthContext'
@@ -346,6 +346,7 @@ export function TeachPage() {
           <>
             <StripButton active={showing({ kind: 'join', sessionId: practice.session.id })} onClick={() => showToClass({ kind: 'join', sessionId: practice.session!.id })}>Join link</StripButton>
             <StripButton active={showing({ kind: 'results', sessionId: practice.session.id })} onClick={() => showToClass({ kind: 'results', sessionId: practice.session!.id })}>Results</StripButton>
+            <CopyLinkButton url={practiceUrl(practice.session.code)} />
           </>
         )}
         {stripDocs.length > 0 && <span className="mx-1 h-5 border-l" aria-hidden />}
@@ -584,6 +585,28 @@ export function TeachPage() {
 }
 
 // A button in the class screen bar: filled while it's what the class sees
+// Copies the practice link for pasting into the meeting chat, for people
+// scoring on a laptop rather than a phone
+function CopyLinkButton({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false)
+  async function copy() {
+    await navigator.clipboard.writeText(url)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      title={`Copy ${url} to paste into the chat`}
+      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+    >
+      {copied ? <Check className="size-3.5 text-green-700" /> : <Copy className="size-3.5" />}
+      {copied ? 'Copied' : 'Copy link for chat'}
+    </button>
+  )
+}
+
 function StripButton({ active, onClick, onRemove, children }: { active: boolean; onClick: () => void; onRemove?: () => void; children: React.ReactNode }) {
   return (
     <span className={`inline-flex items-center rounded-md border text-xs ${active ? 'bg-primary text-primary-foreground border-primary' : 'border-input hover:bg-muted'}`}>

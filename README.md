@@ -1617,4 +1617,4 @@ sidebar as "User Manual".
 
 ## Last updated
 
-2026-12-11 (Teach: practice sessions, class screen, in-page documents, day download)
+2026-12-12 (Teach: practice sessions, class screen bar with copy link for chat, in-page documents, day download)
