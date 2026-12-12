@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { deleteField, doc, serverTimestamp, updateDoc } from 'firebase/firestore'
@@ -59,7 +59,16 @@ export function TeachPage() {
   // What the class sees. Null until something is picked, so coming back to
   // this page picks up whatever the class screen is already showing.
   const [selection, setSelectionState] = useState<ScreenSelection | null>(null)
-  const setSelection = useCallback((s: ScreenSelection) => setSelectionState(s), [])
+  // Documents shown this session, as one-click buttons in the bar: the
+  // trainer's "tabs". Kept for the browser session, so a reload keeps them.
+  const stripKey = `class-screen-strip-${courseId}`
+  const [onScreen, setOnScreen] = useState<string[]>(() => JSON.parse(sessionStorage.getItem(stripKey) ?? '[]'))
+  useEffect(() => { sessionStorage.setItem(stripKey, JSON.stringify(onScreen)) }, [stripKey, onScreen])
+  // Anything put on the class screen (from here or another Teach tab) joins the bar
+  const setSelection = useCallback((s: ScreenSelection) => {
+    setSelectionState(s)
+    if (s.kind === 'doc') setOnScreen(prev => (prev.includes(s.materialId) ? prev : [...prev, s.materialId]))
+  }, [])
   const screenContent = ((): ScreenContent | null => {
     if (!selection) return null
     if (selection.kind === 'doc') {
@@ -81,6 +90,20 @@ export function TeachPage() {
     setSelection(s)
     if (!classScreen.isOpen) classScreen.open()
   }
+  function removeFromStrip(id: string) {
+    setOnScreen(prev => prev.filter(x => x !== id))
+    if (selection?.kind === 'doc' && selection.materialId === id) setSelection({ kind: 'blank' })
+  }
+
+  // The sticky bar's height (it wraps when there are many documents), so the
+  // document panel can sit just below it
+  const [barHeight, setBarHeight] = useState(48)
+  const barRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return
+    const ro = new ResizeObserver(() => setBarHeight(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   const course = courses.find(c => c.id === courseId)
   const testById = useMemo(() => new Map(tests.map(t => [t.id, t])), [tests])
@@ -228,9 +251,8 @@ export function TeachPage() {
   const openDoc = openDocId ? materials.find(m => m.id === openDocId) : undefined
   const openDocContent = openDoc ? viewableDoc(openDoc) : null
   const shownDocId = classScreen.isOpen && selection?.kind === 'doc' ? selection.materialId : null
-  const screenLabel = screenContent?.kind === 'join' ? 'practice join link'
-    : screenContent?.kind === 'results' ? 'practice results, no names'
-      : screenContent?.kind === 'doc' ? screenContent.title : 'blank'
+  const showing = (s: ScreenSelection) => classScreen.isOpen && !!selection && JSON.stringify(selection) === JSON.stringify(s)
+  const stripDocs = onScreen.map(id => materials.find(m => m.id === id)).filter((m): m is CourseMaterial => !!m && !!viewableDoc(m))
   const docActions: DocActions = {
     openId: openDocId,
     shownId: shownDocId,
@@ -311,23 +333,28 @@ export function TeachPage() {
         </div>
       )}
 
-      <div className="sticky -top-6 z-10 rounded-md border bg-background shadow-sm">
-      {/* Class screen — always in reach, so it can be blanked at once */}
-      <div className="flex items-center gap-2 flex-wrap px-3 py-2 text-sm">
-        <MonitorUp className={`size-4 ${classScreen.isOpen ? 'text-green-700' : 'text-muted-foreground'}`} />
-        {classScreen.isOpen ? (
+      <div ref={barRef} className="sticky -top-6 z-10 rounded-md border bg-background shadow-sm">
+      {/* Class screen — always in reach: what the class sees, one click to
+          switch, and Blank */}
+      <div className="flex items-center gap-1.5 flex-wrap px-3 py-2 text-sm" role="toolbar" aria-label="Class screen">
+        <MonitorUp className={`size-4 mr-1 ${classScreen.isOpen ? 'text-green-700' : 'text-muted-foreground'}`} aria-hidden />
+        {!classScreen.isOpen && (
+          <Button size="sm" variant="outline" onClick={classScreen.open}>Open class screen</Button>
+        )}
+        <StripButton active={classScreen.isOpen && (!selection || screenContent?.kind === 'blank')} onClick={() => showToClass({ kind: 'blank' })}>Blank</StripButton>
+        {practice.session && (
           <>
-            <span className="min-w-0 truncate">Class sees: <strong className="font-medium">{screenLabel}</strong></span>
-            {selection && selection.kind !== 'blank' && (
-              <Button size="sm" variant="outline" className="ml-auto" onClick={() => setSelection({ kind: 'blank' })}>Blank class screen</Button>
-            )}
-          </>
-        ) : (
-          <>
-            <span className="text-muted-foreground">Class screen is closed</span>
-            <Button size="sm" variant="outline" className="ml-auto" onClick={classScreen.open}>Open class screen</Button>
+            <StripButton active={showing({ kind: 'join', sessionId: practice.session.id })} onClick={() => showToClass({ kind: 'join', sessionId: practice.session!.id })}>Join link</StripButton>
+            <StripButton active={showing({ kind: 'results', sessionId: practice.session.id })} onClick={() => showToClass({ kind: 'results', sessionId: practice.session!.id })}>Results</StripButton>
           </>
         )}
+        {stripDocs.length > 0 && <span className="mx-1 h-5 border-l" aria-hidden />}
+        {stripDocs.map(m => (
+          <StripButton key={m.id} active={showing({ kind: 'doc', materialId: m.id })} onClick={() => showToClass({ kind: 'doc', materialId: m.id })} onRemove={() => removeFromStrip(m.id)}>
+            {m.title}
+          </StripButton>
+        ))}
+        {stripDocs.length === 0 && <span className="text-xs text-muted-foreground ml-1">Documents you show to the class collect here for one-click switching.</span>}
       </div>
 
       {/* Player — one recording at a time, played to the room */}
@@ -521,7 +548,7 @@ export function TeachPage() {
 
         <aside className="space-y-6 min-w-0">
           {openDoc && openDocContent && (
-            <section aria-label="Document" className={`sticky flex flex-col rounded-md border bg-background overflow-hidden ${nowPlaying ? 'top-36 h-[calc(100vh-14.5rem)]' : 'top-9 h-[calc(100vh-7.5rem)]'}`}>
+            <section aria-label="Document" className="sticky flex flex-col rounded-md border bg-background overflow-hidden" style={{ top: barHeight - 12, height: `calc(100vh - ${barHeight + 84}px)` }}>
               <div className="flex items-center gap-1 border-b px-3 py-1.5 text-sm">
                 <span className="flex-1 min-w-0 truncate font-medium">{openDoc.title}</span>
                 <ShowButton material={openDoc} actions={docActions} />
@@ -553,6 +580,22 @@ export function TeachPage() {
         </aside>
       </div>
     </div>
+  )
+}
+
+// A button in the class screen bar: filled while it's what the class sees
+function StripButton({ active, onClick, onRemove, children }: { active: boolean; onClick: () => void; onRemove?: () => void; children: React.ReactNode }) {
+  return (
+    <span className={`inline-flex items-center rounded-md border text-xs ${active ? 'bg-primary text-primary-foreground border-primary' : 'border-input hover:bg-muted'}`}>
+      <button type="button" aria-pressed={active} onClick={onClick} className="px-2 py-1 max-w-48 truncate" title={typeof children === 'string' ? children : undefined}>
+        {children}
+      </button>
+      {onRemove && (
+        <button type="button" onClick={onRemove} className="pr-1.5 pl-0.5 py-1 opacity-60 hover:opacity-100" aria-label={`Remove ${children} from the bar`}>
+          <X className="size-3" />
+        </button>
+      )}
+    </span>
   )
 }
 

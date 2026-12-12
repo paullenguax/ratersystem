@@ -39,15 +39,24 @@ your own screen, where your plan, notes and everyone's names stay private.
 1. Click **Open class screen**. Drag the new window to the projector or
    second screen and click **Full screen**. Online, share that window in
    Zoom or Teams instead.
-2. Leave it there for the whole session. From Teach, choose what it shows:
-   - **Show to class** on a PDF, image or note
-   - **Show join link** or **Show results (no names)** in a practice session
-   - **Blank class screen** to clear it
-3. The bar at the top of Teach always says what the class can see.
+2. Leave it there for the whole session. Click **Show to class** on a PDF,
+   image or note to put it up.
+3. The bar at the top of Teach stays in view. It has **Blank**, **Join
+   link** and **Results** (during a practice session), and a button for
+   every document you've shown. The one the class can see is highlighted.
+   Click any of them to switch, like changing tabs. **✕** takes a document
+   off the bar.
 
-Opening a document for yourself never changes the class screen. To move
-through a long document, scroll it on the class screen itself. If your
-browser blocks the window, allow pop-ups for this site.
+Documents you switch back to are still on the page you left them, so you
+can flick between a scale, a guide and a transcript. To move through a
+document, scroll it on the class screen itself. Opening a document for
+yourself never changes the class screen. If your browser blocks the window,
+allow pop-ups for this site.
+
+**Word documents you type into during the session:** keep them in Word.
+Online, share your whole second screen in Zoom or Teams rather than one
+window. Then the class sees whichever is in front there: the class screen
+or Word.
 
 ## Practice sessions
 

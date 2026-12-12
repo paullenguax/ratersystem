@@ -3,16 +3,22 @@ import { useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { Maximize } from 'lucide-react'
 import logo from '@/assets/lenguax-logo.png'
-import { classScreenChannel, type ScreenContent, type ScreenMessage, type ScreenSelection } from '@/lib/classScreen'
+import { classScreenChannel, type DocContent, type ScreenContent, type ScreenMessage, type ScreenSelection } from '@/lib/classScreen'
 import { levelColour, practiceUrl } from '@/lib/practice'
 import { DIMENSIONS } from '@/features/scoring/IcaoSliders'
 import { DocViewer } from './DocViewer'
+
+const KEEP_LOADED = 8
 
 // The window the class sees. Displays only what Teach sends — it loads
 // nothing about the course itself.
 export function ClassScreenPage() {
   const { courseId } = useParams<{ courseId: string }>()
   const [content, setContent] = useState<ScreenContent>({ kind: 'blank' })
+  // Documents shown so far stay loaded (hidden), so flicking back to one is
+  // instant and it's still on the same page — like switching browser tabs.
+  // Never reordered: moving an iframe in the page would reload it.
+  const [docs, setDocs] = useState<{ doc: DocContent; usedAt: number }[]>([])
   const [fullscreen, setFullscreen] = useState(false)
   const selection = useRef<ScreenSelection | null>(null)
 
@@ -23,8 +29,20 @@ export function ClassScreenPage() {
     channel.onmessage = (e: MessageEvent<ScreenMessage>) => {
       if (e.data.type === 'hello') ready()
       else if (e.data.type === 'show') {
+        const shown = e.data.content
         selection.current = e.data.selection
-        setContent(e.data.content)
+        setContent(shown)
+        if (shown.kind === 'doc') {
+          setDocs(prev => {
+            const now = Date.now()
+            const next = prev.some(d => d.doc.id === shown.id)
+              ? prev.map(d => (d.doc.id === shown.id ? { doc: shown, usedAt: now } : d))
+              : [...prev, { doc: shown, usedAt: now }]
+            if (next.length <= KEEP_LOADED) return next
+            const oldest = next.reduce((a, b) => (b.usedAt < a.usedAt ? b : a))
+            return next.filter(d => d !== oldest)
+          })
+        }
       }
     }
     const onHide = () => channel.postMessage({ type: 'closed' } satisfies ScreenMessage)
@@ -40,13 +58,20 @@ export function ClassScreenPage() {
   }, [courseId])
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-white text-foreground">
+    <div className="relative h-screen w-screen overflow-hidden bg-white text-foreground">
       {content.kind === 'blank' && (
         <div className="h-full flex items-center justify-center"><img src={logo} alt="Lenguax" className="w-80 max-w-[60vw]" /></div>
       )}
       {content.kind === 'join' && <JoinView {...content} />}
       {content.kind === 'results' && <ResultsView {...content} />}
-      {content.kind === 'doc' && <DocViewer doc={content} presenting />}
+      {docs.map(({ doc }) => {
+        const visible = content.kind === 'doc' && content.id === doc.id
+        return (
+          <div key={doc.id} className={`absolute inset-0 bg-white ${visible ? '' : 'invisible pointer-events-none'}`} aria-hidden={!visible}>
+            <DocViewer doc={doc} presenting />
+          </div>
+        )
+      })}
       {!fullscreen && content.kind !== 'doc' && (
         <button
           type="button"

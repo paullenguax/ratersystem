@@ -15,6 +15,7 @@ export type ScreenSelection =
 
 export interface DocContent {
   kind: 'doc'
+  id: string   // the material's ID: the class screen keeps each one loaded by it
   title: string
   docType: 'pdf' | 'image' | 'markdown'
   url?: string
@@ -39,12 +40,12 @@ export const classScreenChannel = (courseId: string) => `class-screen-${courseId
 // What the browser can display itself. Word, PowerPoint etc. return null —
 // they have to be opened in their own app.
 export function viewableDoc(m: CourseMaterial): DocContent | null {
-  if (m.kind === 'markdown') return { kind: 'doc', title: m.title, docType: 'markdown', markdown: m.markdown ?? '' }
+  if (m.kind === 'markdown') return { kind: 'doc', id: m.id, title: m.title, docType: 'markdown', markdown: m.markdown ?? '' }
   if (!m.url) return null
   const name = (m.fileName ?? '').toLowerCase()
-  if (m.contentType === 'application/pdf' || name.endsWith('.pdf')) return { kind: 'doc', title: m.title, docType: 'pdf', url: m.url }
+  if (m.contentType === 'application/pdf' || name.endsWith('.pdf')) return { kind: 'doc', id: m.id, title: m.title, docType: 'pdf', url: m.url }
   if (/^image\/(png|jpe?g|gif|webp|svg)/.test(m.contentType ?? '') || /\.(png|jpe?g|gif|webp|svg)$/.test(name)) {
-    return { kind: 'doc', title: m.title, docType: 'image', url: m.url }
+    return { kind: 'doc', id: m.id, title: m.title, docType: 'image', url: m.url }
   }
   return null
 }
