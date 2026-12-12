@@ -191,31 +191,33 @@ service cloud.firestore {
 
     // ── practice_sessions ─────────────────────────────────────────────────────
     // Public read so the public scoring page can look up a session by code.
-    // Only admins can create/update/delete sessions.
+    // Trainers start and close sessions from the Teach view; only admins delete.
 
     match /practice_sessions/{sessionId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create: if isAdmin() || (isTrainer() && request.resource.data.trainerId == request.auth.uid);
+      allow update: if isTrainer();
+      allow delete: if isAdmin();
     }
 
     // ── practice_scores ───────────────────────────────────────────────────────
     // Public write — participants submit without auth.
-    // Admin read — trainer sees results. A Canvas-identified participant can
+    // Trainers (and admins) read all results and can clear them. A Canvas-identified participant can
     // also read their own score, which the scoring page needs to tell whether
     // they have already submitted.
 
     // Participants (possibly anonymous) may create, and re-submit their own
-    // score values; only admins delete or change anything else. Was a public
+    // score values; only admins change anything else. Was a public
     // write of any field, deletes included.
     match /practice_scores/{scoreId} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.raterId == request.auth.uid);
+      allow read: if isTrainer() || (isSignedIn() && resource.data.raterId == request.auth.uid);
       allow create: if true;
       allow update: if isAdmin() ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'pronunciation', 'structure', 'vocabulary', 'fluency', 'comprehension',
           'interactions', 'overallLevel', 'submittedAt'
         ]);
-      allow delete: if isAdmin();
+      allow delete: if isTrainer();
     }
 
     // ── storyline_tests ───────────────────────────────────────────────────────

@@ -1,19 +1,25 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { deleteField, doc, serverTimestamp, updateDoc } from 'firebase/firestore'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ChevronLeft, Play, Pause, FileText, NotebookPen, ExternalLink, Printer, Users, MessageSquareText, ListChecks } from 'lucide-react'
+import { ChevronLeft, Play, Pause, FileText, NotebookPen, ExternalLink, Printer, Users, MessageSquareText, ListChecks, Presentation, Radio, Download, X, MonitorUp } from 'lucide-react'
 import { db } from '@/lib/firebase'
 import type { Course, CourseMaterial, Test } from '@/types'
 import { courseDayNumbers, fetchCourses, recordingDay } from '@/lib/courses'
 import { fetchMaterials, materialDays, materialsForCourse } from '@/lib/courseMaterials'
 import { formatTestNumber } from '@/lib/testNumber'
 import { printDocument } from '@/lib/printDocument'
+import { closePracticeSession, createPracticeSession, nextRecordingOnSameLink } from '@/lib/practice'
+import { useClassScreen, viewableDoc, type ScreenContent, type ScreenSelection } from '@/lib/classScreen'
+import { downloadDay } from '@/lib/downloadDay'
+import { useAuth } from '@/context/AuthContext'
 import { fetchAllTests, formatDateRange } from './CoursesPage'
 import { TeachingNotesView, SessionPlanView, recordingRefsInOrder, type PlanRecording } from './TeachingNotes'
 import { useCurrentPersonName } from './MaterialsSection'
+import { DocViewer } from './DocViewer'
+import { PracticePanel, anonymousRows, useCoursePractice } from './PracticePanel'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
@@ -40,7 +46,41 @@ export function TeachPage() {
 
   const { data: courses = [], isLoading } = useQuery({ queryKey: ['courses'], queryFn: fetchCourses })
   const { data: tests = [] } = useQuery({ queryKey: ['tests'], queryFn: fetchAllTests })
-  const { data: materials = [] } = useQuery({ queryKey: ['course-materials'], queryFn: fetchMaterials })
+  const { data: materials = [], isLoading: materialsLoading } = useQuery({ queryKey: ['course-materials'], queryFn: fetchMaterials })
+
+  const { user } = useAuth()
+  const practice = useCoursePractice(courseId)
+  const [startingPractice, setStartingPractice] = useState(false)
+  // A session is live and the trainer wants to practise another recording
+  const [pendingPractice, setPendingPractice] = useState<Test | null>(null)
+  const [openDocId, setOpenDocId] = useState<string | null>(null)
+  const [download, setDownload] = useState<string | null>(null)
+
+  // What the class sees. Null until something is picked, so coming back to
+  // this page picks up whatever the class screen is already showing.
+  const [selection, setSelectionState] = useState<ScreenSelection | null>(null)
+  const setSelection = useCallback((s: ScreenSelection) => setSelectionState(s), [])
+  const screenContent = ((): ScreenContent | null => {
+    if (!selection) return null
+    if (selection.kind === 'doc') {
+      if (materialsLoading) return null
+      const m = materials.find(x => x.id === selection.materialId)
+      return (m && viewableDoc(m)) ?? { kind: 'blank' }
+    }
+    if (selection.kind === 'blank') return selection
+    // Just started: the live session may take a moment to come through
+    if (!practice.sessionLoaded || startingPractice) return null
+    if (practice.session?.id !== selection.sessionId) return { kind: 'blank' }
+    const { title, code } = practice.session
+    if (selection.kind === 'join') return { kind: 'join', title, code, submitted: practice.scores?.length ?? 0 }
+    return practice.scores && { kind: 'results', title, rows: anonymousRows(practice.scores) }
+  })()
+  const classScreen = useClassScreen(courseId, selection, setSelection, screenContent)
+  // Showing something opens the class screen if it isn't up yet
+  function showToClass(s: ScreenSelection) {
+    setSelection(s)
+    if (!classScreen.isOpen) classScreen.open()
+  }
 
   const course = courses.find(c => c.id === courseId)
   const testById = useMemo(() => new Map(tests.map(t => [t.id, t])), [tests])
@@ -125,6 +165,35 @@ export function TeachPage() {
     el.play()
   }
 
+  function startPractice(t: Test) {
+    if (practice.session) setPendingPractice(t)
+    else runPractice(t, 'new')
+  }
+
+  async function runPractice(t: Test, link: 'same' | 'new') {
+    if (!user) return
+    setPendingPractice(null)
+    const live = practice.session
+    // Participants see this: the number, not the candidate's name
+    const title = `Practice: ${formatTestNumber(t.testId, t.category)}`
+    setStartingPractice(true)
+    try {
+      if (live && link === 'same') {
+        await nextRecordingOnSameLink(live, t, title)
+        setSelection({ kind: 'join', sessionId: live.id })
+        return
+      }
+      if (live) await closePracticeSession(live.id)
+      const s = await createPracticeSession({ title, trainerId: user.uid, trainerName: myName, test: t, courseId: course!.id })
+      setSelection({ kind: 'join', sessionId: s.id })
+    } catch (err) {
+      console.error('TeachPage: could not start practice session', err)
+      alert('Couldn’t start the practice session. Check your connection and try again.')
+    } finally {
+      setStartingPractice(false)
+    }
+  }
+
   // This day's materials first, then the ones for the whole course
   const allMaterials = materialsForCourse(materials, course)
   const dayNumber = Number(tab.key)
@@ -155,10 +224,66 @@ export function TeachPage() {
     .sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i)
     .map(x => x.t)
   const playedIds = new Set(Object.keys(played))
+  const practiceTest = practice.session?.testDocId ? testById.get(practice.session.testDocId) : undefined
+  const openDoc = openDocId ? materials.find(m => m.id === openDocId) : undefined
+  const openDocContent = openDoc ? viewableDoc(openDoc) : null
+  const shownDocId = classScreen.isOpen && selection?.kind === 'doc' ? selection.materialId : null
+  const screenLabel = screenContent?.kind === 'join' ? 'practice join link'
+    : screenContent?.kind === 'results' ? 'practice results, no names'
+      : screenContent?.kind === 'doc' ? screenContent.title : 'blank'
+  const docActions: DocActions = {
+    openId: openDocId,
+    shownId: shownDocId,
+    onOpen: m => setOpenDocId(m.id),
+    onShow: m => (shownDocId === m.id ? setSelection({ kind: 'blank' }) : showToClass({ kind: 'doc', materialId: m.id })),
+  }
+
+  // Training audio only: nothing from another pool should leave the app
+  const downloadTests = orderedTests.filter(t => t.category === 'training')
+  const downloadMaterials = [...dayMaterials, ...generalMaterials.filter(m => !dayMaterials.includes(m))]
+  async function handleDownload() {
+    setDownload('Preparing…')
+    try {
+      const failed = await downloadDay({
+        zipName: `${course!.name} - ${tab.label}`,
+        tests: downloadTests,
+        materials: downloadMaterials,
+        onProgress: (done, total) => setDownload(`${done} of ${total}…`),
+      })
+      if (failed.length) alert(`These couldn’t be downloaded:\n\n${failed.join('\n')}`)
+    } catch (err) {
+      console.error('TeachPage: download failed', err)
+      alert('The download failed. Please try again.')
+    } finally {
+      setDownload(null)
+    }
+  }
+
   const playById = (id: string) => { const t = testById.get(id); if (t) playToggle(t) }
 
   return (
     <div className="space-y-4">
+      {pendingPractice && practice.session && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={() => setPendingPractice(null)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="next-practice" className="w-full max-w-md rounded-lg bg-background p-5 shadow-lg space-y-4" onClick={e => e.stopPropagation()}>
+            <h2 id="next-practice" className="text-lg font-semibold">
+              Practise {formatTestNumber(pendingPractice.testId, pendingPractice.category)} next
+            </h2>
+            <p className="text-sm text-muted-foreground">“{practice.session.title}” is live with {practice.scores?.length ?? 0} scores. Its scores are kept either way.</p>
+            <div className="space-y-2">
+              <Button className="w-full h-auto py-2 flex-col items-start" onClick={() => runPractice(pendingPractice, 'same')}>
+                <span>Keep the same link</span>
+                <span className="text-xs font-normal opacity-80">Everyone’s page moves on to the new recording. Nobody needs to rejoin.</span>
+              </Button>
+              <Button variant="outline" className="w-full h-auto py-2 flex-col items-start" onClick={() => runPractice(pendingPractice, 'new')}>
+                <span>New link</span>
+                <span className="text-xs font-normal text-muted-foreground">Closes the current session. Everyone joins again with a new code.</span>
+              </Button>
+              <Button variant="ghost" className="w-full" onClick={() => setPendingPractice(null)}>Cancel</Button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="space-y-1">
         <Link to={`/courses/${course.id}`} className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground">
           <ChevronLeft className="size-4" /> {course.name}
@@ -186,8 +311,27 @@ export function TeachPage() {
         </div>
       )}
 
+      <div className="sticky -top-6 z-10 rounded-md border bg-background shadow-sm">
+      {/* Class screen — always in reach, so it can be blanked at once */}
+      <div className="flex items-center gap-2 flex-wrap px-3 py-2 text-sm">
+        <MonitorUp className={`size-4 ${classScreen.isOpen ? 'text-green-700' : 'text-muted-foreground'}`} />
+        {classScreen.isOpen ? (
+          <>
+            <span className="min-w-0 truncate">Class sees: <strong className="font-medium">{screenLabel}</strong></span>
+            {selection && selection.kind !== 'blank' && (
+              <Button size="sm" variant="outline" className="ml-auto" onClick={() => setSelection({ kind: 'blank' })}>Blank class screen</Button>
+            )}
+          </>
+        ) : (
+          <>
+            <span className="text-muted-foreground">Class screen is closed</span>
+            <Button size="sm" variant="outline" className="ml-auto" onClick={classScreen.open}>Open class screen</Button>
+          </>
+        )}
+      </div>
+
       {/* Player — one recording at a time, played to the room */}
-      <div className={`sticky top-2 z-10 rounded-md border bg-background p-3 space-y-2 shadow-sm ${nowPlaying ? '' : 'hidden'}`}>
+      <div className={`border-t p-3 space-y-2 ${nowPlaying ? '' : 'hidden'}`}>
         <div className="flex items-center gap-2 flex-wrap text-sm">
           <span className="font-medium">
             {nowPlaying && <>{formatTestNumber(nowPlaying.testId, nowPlaying.category)} — {nowPlaying.candidateName}</>}
@@ -216,9 +360,22 @@ export function TeachPage() {
           onEnded={() => { setIsPlaying(false); if (nowPlaying && !played[nowPlaying.id]) setPlayed(nowPlaying.id, true) }}
         />
       </div>
+      </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className={`grid gap-6 ${openDocContent ? 'lg:grid-cols-2' : 'lg:grid-cols-[minmax(0,1fr)_18rem]'}`}>
         <div className="space-y-6 min-w-0">
+          {practice.session && (
+            <PracticePanel
+              key={practice.session.id}
+              session={practice.session}
+              scores={practice.scores}
+              scoresError={practice.scoresError}
+              isPlaying={isPlaying && !!practiceTest && nowPlaying?.id === practiceTest.id}
+              onPlay={practiceTest && (() => playToggle(practiceTest))}
+              showing={classScreen.isOpen && (screenContent?.kind === 'join' || screenContent?.kind === 'results') ? screenContent.kind : null}
+              onShow={kind => showToClass({ kind, sessionId: practice.session!.id })}
+            />
+          )}
           {plans.map(plan => (
             <section key={plan.id} className="rounded-md border-2 border-primary/30 bg-primary/[0.03] px-4 py-3 space-y-2">
               <div className="flex items-center gap-2">
@@ -242,7 +399,14 @@ export function TeachPage() {
                 {tab.key === 'extra' ? `Audio — ${tab.label.toLowerCase()}` : `${tab.label} audio`}
                 <span className="text-muted-foreground font-normal text-base ml-2 tabular-nums">{playedCount(tab.tests)} of {tab.tests.length} played</span>
               </h2>
-              {playedCount(tab.tests) > 0 && <Button size="sm" variant="ghost" onClick={resetTab}>Untick all</Button>}
+              <div className="flex gap-1">
+                {playedCount(tab.tests) > 0 && <Button size="sm" variant="ghost" onClick={resetTab}>Untick all</Button>}
+                {downloadTests.length + downloadMaterials.length > 0 && (
+                  <Button size="sm" variant="ghost" onClick={handleDownload} disabled={!!download} title={`Audio and documents for ${tab.label}, as a zip`}>
+                    <Download className="size-3.5 mr-1.5" /> {download ?? 'Download all'}
+                  </Button>
+                )}
+              </div>
             </div>
             {tab.tests.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -276,6 +440,19 @@ export function TeachPage() {
                         <span className="text-xs text-muted-foreground w-12 text-right hidden sm:inline">
                           {when ? when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''}
                         </span>
+                        {t.category === 'training' && (
+                          <Button
+                            variant={practiceTest?.id === t.id ? 'secondary' : 'ghost'}
+                            size="sm"
+                            className="shrink-0"
+                            onClick={() => startPractice(t)}
+                            disabled={startingPractice || practiceTest?.id === t.id}
+                            aria-label={`Practice session on ${t.candidateName}`}
+                            title="Start a practice session: everyone scores this recording"
+                          >
+                            <Radio className="size-3.5 mr-1" /> {practiceTest?.id === t.id ? 'Live' : 'Practice'}
+                          </Button>
+                        )}
                         <Button
                           variant={notesOpen ? 'secondary' : 'ghost'}
                           size="icon"
@@ -328,21 +505,37 @@ export function TeachPage() {
             )}
           </section>
 
-          {dayMaterials.some(m => !isPlan(m)) && <MaterialsList title={`${tab.label} materials`} items={dayMaterials.filter(m => !isPlan(m))} courseName={course.name} />}
-          <MaterialsList title="Whole-course materials" items={generalMaterials.filter(m => !isPlan(m))} courseName={course.name} emptyHint />
+          {dayMaterials.some(m => !isPlan(m)) && <MaterialsList title={`${tab.label} materials`} items={dayMaterials.filter(m => !isPlan(m))} courseName={course.name} actions={docActions} />}
+          <MaterialsList title="Whole-course materials" items={generalMaterials.filter(m => !isPlan(m))} courseName={course.name} actions={docActions} emptyHint />
           {libraryDocs.length > 0 && (
             <details className="group">
               <summary className="cursor-pointer text-lg font-semibold">
                 General documents <span className="text-muted-foreground font-normal text-base">({libraryDocs.length})</span>
               </summary>
               <div className="pt-2">
-                <MaterialsList title="" items={libraryDocs} courseName={course.name} />
+                <MaterialsList title="" items={libraryDocs} courseName={course.name} actions={docActions} />
               </div>
             </details>
           )}
         </div>
 
-        <aside className="space-y-2">
+        <aside className="space-y-6 min-w-0">
+          {openDoc && openDocContent && (
+            <section aria-label="Document" className={`sticky flex flex-col rounded-md border bg-background overflow-hidden ${nowPlaying ? 'top-36 h-[calc(100vh-14.5rem)]' : 'top-9 h-[calc(100vh-7.5rem)]'}`}>
+              <div className="flex items-center gap-1 border-b px-3 py-1.5 text-sm">
+                <span className="flex-1 min-w-0 truncate font-medium">{openDoc.title}</span>
+                <ShowButton material={openDoc} actions={docActions} />
+                {openDoc.url && (
+                  <Button variant="ghost" size="icon" className="size-8" nativeButton={false} render={<a href={openDoc.url} target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab" />}>
+                    <ExternalLink className="size-4" />
+                  </Button>
+                )}
+                <Button variant="ghost" size="icon" className="size-8" onClick={() => setOpenDocId(null)} aria-label="Close document"><X className="size-4" /></Button>
+              </div>
+              <div className="flex-1 min-h-0"><DocViewer doc={openDocContent} /></div>
+            </section>
+          )}
+          <div className="space-y-2">
           <h2 className="text-lg font-semibold flex items-center gap-2"><Users className="size-4" /> Students <span className="text-muted-foreground font-normal text-base">({course.attendees?.length ?? 0})</span></h2>
           {(course.attendees ?? []).length === 0 ? (
             <p className="text-sm text-muted-foreground">No students yet — add them on the <Link to={`/courses/${course.id}`} className="underline">course page</Link>.</p>
@@ -356,16 +549,42 @@ export function TeachPage() {
               ))}
             </ol>
           )}
+          </div>
         </aside>
       </div>
     </div>
   )
 }
 
-function MaterialsList({ title, items, courseName, emptyHint }: {
+interface DocActions {
+  openId: string | null
+  shownId: string | null
+  onOpen: (m: CourseMaterial) => void
+  onShow: (m: CourseMaterial) => void
+}
+
+function ShowButton({ material, actions }: { material: CourseMaterial; actions: DocActions }) {
+  const shown = actions.shownId === material.id
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={shown ? 'secondary' : 'ghost'}
+      aria-pressed={shown}
+      className="h-7 shrink-0 text-xs"
+      // Also used inside a <summary>, where a click would fold the note
+      onClick={e => { e.preventDefault(); actions.onShow(material) }}
+    >
+      <Presentation className="size-3.5 mr-1" /> {shown ? 'On class screen' : 'Show to class'}
+    </Button>
+  )
+}
+
+function MaterialsList({ title, items, courseName, actions, emptyHint }: {
   title: string
   items: CourseMaterial[]
   courseName: Course['name']
+  actions: DocActions
   emptyHint?: boolean
 }) {
   return (
@@ -376,12 +595,19 @@ function MaterialsList({ title, items, courseName, emptyHint }: {
       ) : (
         <ul className="space-y-2">
           {items.map(m => m.kind === 'markdown' ? (
-            <NoteItem key={m.id} note={m} courseName={courseName} />
+            <NoteItem key={m.id} note={m} courseName={courseName} actions={actions} />
           ) : (
-            <li key={m.id} className="rounded-md border px-3 py-2 text-sm">
-              <a href={m.url ?? undefined} target="_blank" rel="noopener" className="flex items-center gap-2 hover:underline">
+            <li key={m.id} className={`rounded-md border px-3 py-2 text-sm ${actions.openId === m.id ? 'border-primary bg-primary/5' : ''}`}>
+              {viewableDoc(m) ? (
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => actions.onOpen(m)} className="flex flex-1 min-w-0 items-center gap-2 text-left hover:underline">
+                    <FileText className="size-4 shrink-0 text-muted-foreground" /> <span className="truncate">{m.title}</span>
+                  </button>
+                  <ShowButton material={m} actions={actions} />
+                </div>
+              ) : <a href={m.url ?? undefined} target="_blank" rel="noopener" className="flex items-center gap-2 hover:underline">
                 <FileText className="size-4 text-muted-foreground" /> {m.title} <ExternalLink className="size-3 text-muted-foreground" />
-              </a>
+              </a>}
             </li>
           ))}
         </ul>
@@ -391,7 +617,7 @@ function MaterialsList({ title, items, courseName, emptyHint }: {
 }
 
 // Notes open in place, already formatted, so a trainer can read from them mid-session
-function NoteItem({ note, courseName }: { note: CourseMaterial; courseName: string }) {
+function NoteItem({ note, courseName, actions }: { note: CourseMaterial; courseName: string; actions: DocActions }) {
   const bodyRef = useRef<HTMLDivElement>(null)
   return (
     <li className="rounded-md border">
@@ -399,6 +625,7 @@ function NoteItem({ note, courseName }: { note: CourseMaterial; courseName: stri
         <summary className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer">
           <NotebookPen className="size-4 text-muted-foreground" />
           <span className="flex-1">{note.title}</span>
+          <ShowButton material={note} actions={actions} />
           <Link to={`/courses/materials/${note.id}`} className="text-xs text-muted-foreground hover:underline" onClick={e => e.stopPropagation()}>Edit</Link>
           <button
             type="button"

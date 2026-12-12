@@ -6,6 +6,11 @@ everyone's scores come in.
 
 Open it from **Admin → Practice Sessions**.
 
+> **Teaching a course?** Click **Practice** on a recording in the **Teach**
+> view instead. Audio, scores and the class screen are all on that page, and
+> any trainer can use it. See *Teaching a course*. Sessions started there are
+> also listed here.
+
 ## Running one
 
 1. Click **New session**. Give it a **Session title** (e.g. "Module 3 –
@@ -33,6 +38,11 @@ Open it from **Admin → Practice Sessions**.
 | **Clear scores** | Deletes every score in this session (you're asked to confirm), so you can reuse it for another round. |
 | **Save N to standardization pool** | Copies the scores from Canvas-signed-in participants into the Standardization results. It's only available when the session uses a recording from the bank and has scores that haven't already been saved. |
 | **Close session** | Ends the session. Participants then see "This session is closed". |
+
+A session started from Teach with **Keep the same link** covers several
+recordings. Buttons above the results switch between them. **Clear
+scores** and **Save to standardization pool** act on the recording shown,
+and **Export CSV** includes every recording, with a *Recording* column.
 
 In the session list, use the copy icon to copy a session's link again, or
 the bin icon to delete the session and all its scores.

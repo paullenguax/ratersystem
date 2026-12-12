@@ -123,6 +123,14 @@ export interface PracticeSession {
   testSource?: 'test_bank' | 'training_recording'
   audioUrl?: string
   testLabel?: string
+  // Started from a course's Teach view — that page picks its live session
+  // back up by this
+  courseId?: string
+  // "Keep the same link": one session can run several recordings in turn.
+  // round counts from 1 (absent = 1); rounds[i] is round i+1's recording.
+  // testDocId/testLabel/title always describe the current round.
+  round?: number
+  rounds?: { testDocId?: string; testLabel?: string }[]
   status: 'active' | 'closed'
   createdAt?: Timestamp
 }
@@ -144,6 +152,8 @@ export interface PracticeScore {
   interactions: number
   overallLevel: number
   sortKey: number
+  // Which of the session's recordings this scores (absent = 1)
+  round?: number
   submittedAt?: Timestamp
   // Stamped by PracticePage's "Save to standardization pool" action so a
   // repeat click doesn't create duplicate standardization_scores docs.

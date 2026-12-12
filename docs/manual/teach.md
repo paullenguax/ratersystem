@@ -13,6 +13,7 @@ plan, the audio to play, the students, and the materials. Open it with
 - An extra tab holds recordings without a day: **Added for this run** on a
   rater course, **No day** on a refresher (recordings added by hand, or
   ones not yet given a day in their RC set).
+- The **class screen** bar, always in view at the top (see below).
 - **Session plan** for the day, open at the top (see below).
 - **Audio checklist** for the day.
 - **Materials** for the day, then whole-course materials, then **General
@@ -29,6 +30,52 @@ plan, the audio to play, the students, and the materials. Open it with
 - Ticks show the time they were made, and everyone viewing the course sees
   the same ticks. They're a progress record for the session only. Everyone
   on the course already counts as having heard its audio.
+
+## The class screen
+
+A second window that shows the class only what you choose. Keep Teach on
+your own screen, where your plan, notes and everyone's names stay private.
+
+1. Click **Open class screen**. Drag the new window to the projector or
+   second screen and click **Full screen**. Online, share that window in
+   Zoom or Teams instead.
+2. Leave it there for the whole session. From Teach, choose what it shows:
+   - **Show to class** on a PDF, image or note
+   - **Show join link** or **Show results (no names)** in a practice session
+   - **Blank class screen** to clear it
+3. The bar at the top of Teach always says what the class can see.
+
+Opening a document for yourself never changes the class screen. To move
+through a long document, scroll it on the class screen itself. If your
+browser blocks the window, allow pop-ups for this site.
+
+## Practice sessions
+
+Everyone scores the same recording on their own device, and you see the
+scores come in.
+
+1. Click **Practice** on a recording. The session appears at the top of the
+   page. If the class screen is open, it switches to the join link and QR
+   code. **Copy link** copies the link for the Zoom or Teams chat.
+2. Click **Play recording**. It uses the same player as everything else.
+3. Scores appear as people submit them, with names. The eye icon hides the
+   names if you're sharing this page itself.
+4. Click **Show results (no names)** when you want the class to see them.
+   Wait until everyone has submitted, so early scores don't influence the
+   rest.
+5. Click **Close session** when you've finished. The scores are kept.
+
+To practise another recording while a session is live, click **Practice**
+on it and choose:
+
+- **Keep the same link**: everyone's page moves on to the new recording by
+  itself, so nobody rejoins. The panel shows only the new recording's
+  scores.
+- **New link**: closes the current session and starts a fresh one with a
+  new code.
+
+Earlier scores are kept either way. If you leave Teach and come back, a
+live session is still there.
 
 ## Session plans
 
@@ -98,7 +145,15 @@ every course that plays it.
 
 ## Materials while teaching
 
-- Files open in a new tab.
+- **PDFs and images** open beside the audio, so playback carries on. Close
+  the document with **✕**, or open it in a new tab from its top bar.
+- **Word, PowerPoint and other files** open separately, as the browser can't
+  display them. Upload a PDF copy if you want to show one to the class.
+- **Show to class** puts a PDF, image or note on the class screen.
+- **Download all**, beside the day's audio, saves the recordings (numbered
+  in teaching order) and the day's and whole-course documents as one zip, if
+  you prefer to work from a folder. Recordings you play outside RaterSystem
+  don't tick themselves off.
 - Notes expand in place, already formatted. The printer icon prints one as a
   branded PDF, and **Edit** opens it.
 - **General documents** at the bottom lists every general document, so

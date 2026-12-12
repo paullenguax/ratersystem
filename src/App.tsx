@@ -34,6 +34,7 @@ import { SharedMaterialsPage } from '@/features/courses/SharedMaterialsPage'
 import { MaterialEditorPage } from '@/features/courses/MaterialEditorPage'
 import { ImportCoursesPage } from '@/features/courses/ImportCoursesPage'
 import { TeachPage } from '@/features/courses/TeachPage'
+import { ClassScreenPage } from '@/features/courses/ClassScreenPage'
 import { AssignmentsPage } from '@/features/assignments/AssignmentsPage'
 import { AssignmentReviewPage } from '@/features/assignments/AssignmentReviewPage'
 import { QuickEntryPage } from '@/features/assignments/QuickEntryPage'
@@ -76,6 +77,8 @@ export default function App() {
               <Route path="/validate" element={<ValidatePage />} />
               <Route path="/auth/canvas/callback" element={<CanvasCallbackPage />} />
               <Route path="/practice/:code" element={<PracticeScorePage />} />
+              {/* Outside AppShell: it's the window the class sees */}
+              <Route path="/courses/:courseId/screen" element={<ProtectedRoute requireTrainer><ClassScreenPage /></ProtectedRoute>} />
 
               <Route
                 element={

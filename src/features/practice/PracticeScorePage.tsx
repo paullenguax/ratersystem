@@ -1,13 +1,14 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import {
   collection, getDocs, getDoc, query, where,
-  addDoc, updateDoc, doc, serverTimestamp,
+  addDoc, updateDoc, doc, serverTimestamp, onSnapshot,
 } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { useAuth } from '@/context/AuthContext'
 import { canvasOAuthUrl } from '@/lib/canvasAuthUrl'
 import type { PracticeSession, PracticeScore } from '@/types'
+import { currentRound, scoreRound } from '@/lib/practice'
 import { IcaoSliders, type DimScores } from '@/features/scoring/IcaoSliders'
 import { Button } from '@/components/ui/button'
 
@@ -25,6 +26,7 @@ const LS_KEY = (code: string) => `practice_${code}`
 interface StoredSubmission {
   name: string
   docId: string
+  round?: number
 }
 
 export function PracticeScorePage() {
@@ -38,6 +40,9 @@ export function PracticeScorePage() {
   const [showErrors, setShowErrors] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [existingDocId, setExistingDocId] = useState<string | null>(null)
+  // Set when the trainer moves the same link on to another recording
+  const [movedOn, setMovedOn] = useState(false)
+  const roundRef = useRef<number | null>(null)
 
   // Load and validate the session itself — independent of identity.
   useEffect(() => {
@@ -55,6 +60,28 @@ export function PracticeScorePage() {
 
     load()
   }, [code])
+
+  // Follow the session live: the trainer may close it, or keep the link and
+  // move everyone on to the next recording.
+  const sessionId = session?.id
+  useEffect(() => {
+    if (!sessionId) return
+    return onSnapshot(doc(db, 'practice_sessions', sessionId), snap => {
+      if (!snap.exists()) return
+      const s = { id: snap.id, ...snap.data() } as PracticeSession
+      const round = currentRound(s)
+      if (roundRef.current !== null && round !== roundRef.current) {
+        setExistingDocId(null)
+        setScores([null, null, null, null, null, null])
+        setShowErrors(false)
+        setMovedOn(true)
+        setPageState(p => (p === 'done' || p === 'scoring' ? 'scoring' : p))
+      }
+      roundRef.current = round
+      setSession(s)
+      if (s.status === 'closed') setPageState('closed')
+    })
+  }, [sessionId])
 
   // Once the session is confirmed open AND auth state has settled, decide
   // whether this is a Canvas-identified participant (skip straight to
@@ -79,7 +106,8 @@ export function PracticeScorePage() {
             where('sessionId', '==', session!.id),
             where('raterId', '==', user.uid),
           ))
-          mine = scoresSnap.docs.map(d => ({ id: d.id, ...d.data() }) as PracticeScore)[0]
+          mine = scoresSnap.docs.map(d => ({ id: d.id, ...d.data() }) as PracticeScore)
+            .find(s => scoreRound(s) === currentRound(session!))
         } catch (err) {
           console.error('PracticeScorePage: could not look up existing score', err)
         }
@@ -94,10 +122,14 @@ export function PracticeScorePage() {
         }
       } else {
         const stored: StoredSubmission | null = JSON.parse(localStorage.getItem(LS_KEY(code!)) ?? 'null')
-        if (stored) {
+        if (stored && (stored.round ?? 1) === currentRound(session!)) {
           setName(stored.name)
           setExistingDocId(stored.docId)
           setPageState('done')
+        } else if (stored) {
+          // Scored an earlier recording on this link: same name, next recording
+          setName(stored.name)
+          setPageState('scoring')
         } else {
           setPageState('name-entry')
         }
@@ -152,6 +184,7 @@ export function PracticeScorePage() {
         pronunciation: p, structure: st, vocabulary: v,
         fluency: fl, comprehension: c, interactions: inter,
         overallLevel: overall,
+        round: currentRound(session),
         sortKey: Math.random(),
         submittedAt: serverTimestamp() as PracticeScore['submittedAt'],
       }
@@ -173,9 +206,10 @@ export function PracticeScorePage() {
       // load (works across devices), so only the anonymous path needs the
       // localStorage fallback.
       if (!user) {
-        localStorage.setItem(LS_KEY(code!), JSON.stringify({ name: name.trim(), docId }))
+        localStorage.setItem(LS_KEY(code!), JSON.stringify({ name: name.trim(), docId, round: currentRound(session) } satisfies StoredSubmission))
       }
       setExistingDocId(docId)
+      setMovedOn(false)
       setPageState('done')
     } finally {
       setSubmitting(false)
@@ -248,6 +282,7 @@ export function PracticeScorePage() {
             <div className="text-4xl">✓</div>
             <p className="text-xl font-semibold">Scores submitted</p>
             <p className="text-sm text-muted-foreground">Thanks, {name}. Your trainer can see your results.</p>
+            <p className="text-sm text-muted-foreground">Keep this page open: if your trainer plays another recording, it moves on by itself.</p>
           </div>
           <Button
             variant="outline"
@@ -340,9 +375,15 @@ export function PracticeScorePage() {
         {/* The trainer plays the recording (e.g. over speakers in the room)
             for the whole group from the admin session view — participants
             just listen and score, they don't get their own player. */}
-        <div className="rounded-lg bg-muted/40 px-4 py-3 border text-sm text-muted-foreground">
-          Your trainer is playing the recording — listen and score below.
-        </div>
+        {movedOn ? (
+          <div className="rounded-lg bg-blue-50 px-4 py-3 border border-blue-200 text-sm text-blue-900 font-medium">
+            New recording — listen and score it below.
+          </div>
+        ) : (
+          <div className="rounded-lg bg-muted/40 px-4 py-3 border text-sm text-muted-foreground">
+            Your trainer is playing the recording — listen and score below.
+          </div>
+        )}
 
         <IcaoSliders scores={scores} onChange={setScores} showErrors={showErrors} />
 

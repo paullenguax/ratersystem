@@ -9,32 +9,18 @@ import { db } from '@/lib/firebase'
 import { useAuth } from '@/context/AuthContext'
 import type { PracticeSession, PracticeScore, Test } from '@/types'
 import { formatTestNumber } from '@/lib/testNumber'
+import { closePracticeSession, createPracticeSession, currentRound, deletePracticeScores, levelColour, practiceUrl, scoreRound, sessionRounds } from '@/lib/practice'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { DIMENSIONS } from '@/features/scoring/IcaoSliders'
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
-function generateCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  return Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
-}
-
-function levelColour(n: number) {
-  if (n >= 5) return 'text-green-700 bg-green-50 border-green-300'
-  if (n === 4) return 'text-blue-700 bg-blue-50 border-blue-300'
-  if (n === 3) return 'text-amber-700 bg-amber-50 border-amber-300'
-  return 'text-red-700 bg-red-50 border-red-300'
-}
-
-function practiceUrl(code: string): string {
-  const base = window.location.origin
-  return `${base}/ratersystem/practice/${code}`
-}
-
 function exportCsv(session: PracticeSession, scores: PracticeScore[]) {
-  const header = ['Name', 'Pronunciation', 'Structure', 'Vocabulary', 'Fluency', 'Comprehension', 'Interactions', 'Overall', 'Submitted']
+  const header = ['Recording', 'Name', 'Pronunciation', 'Structure', 'Vocabulary', 'Fluency', 'Comprehension', 'Interactions', 'Overall', 'Submitted']
+  const rounds = sessionRounds(session)
   const rows = scores.map(s => [
+    rounds[scoreRound(s) - 1]?.testLabel ?? '',
     s.participantName,
     s.pronunciation, s.structure, s.vocabulary,
     s.fluency, s.comprehension, s.interactions,
@@ -106,25 +92,12 @@ function CreateDialog({
   async function handleCreate() {
     if (!title.trim() || !user) return
     setSaving(true)
-    const code = generateCode()
-    const selectedTest = tests.find(t => t.id === selectedTestId)
-    const payload: Omit<PracticeSession, 'id'> = {
-      code,
+    onCreate(await createPracticeSession({
       title: title.trim(),
       trainerId: user.uid,
       trainerName,
-      status: 'active',
-      createdAt: serverTimestamp() as PracticeSession['createdAt'],
-      ...(selectedTest && {
-        testDocId: selectedTest.id,
-        testSource: 'test_bank' as const,
-        // No audioUrl copy: practice_sessions is publicly readable, and the
-        // trainer's player reads the recording from test_bank (linkedTest)
-        testLabel: `#${selectedTest.testId ?? '?'} — ${selectedTest.candidateName}`,
-      }),
-    }
-    const ref = await addDoc(collection(db, 'practice_sessions'), payload)
-    onCreate({ id: ref.id, ...payload } as PracticeSession)
+      test: tests.find(t => t.id === selectedTestId),
+    }))
     setSaving(false)
   }
 
@@ -197,7 +170,7 @@ function CreateDialog({
 
 function ResultsView({ session, onBack }: { session: PracticeSession; onBack: () => void }) {
   const queryClient = useQueryClient()
-  const [scores, setScores] = useState<PracticeScore[]>([])
+  const [allScores, setAllScores] = useState<PracticeScore[]>([])
   const [hideNames, setHideNames] = useState(false)
   const [shuffledIds, setShuffledIds] = useState<string[]>([])
   const [copied, setCopied] = useState(false)
@@ -205,17 +178,21 @@ function ResultsView({ session, onBack }: { session: PracticeSession; onBack: ()
   const [promoting, setPromoting] = useState(false)
   const [playbackSpeed, setPlaybackSpeed] = useState(1)
   const audioRef = useRef<HTMLAudioElement>(null)
+  // A session that kept its link for several recordings shows one at a time
+  const rounds = sessionRounds(session)
+  const [viewRound, setViewRound] = useState(currentRound(session))
+  const roundTestDocId = rounds[viewRound - 1]?.testDocId
 
   // The Test this session was built from (if any) — needed to supply
   // candidateName/testType/testNumber when promoting scores, since
   // standardization_scores requires those and PracticeScore doesn't carry them.
   const { data: linkedTest } = useQuery({
-    queryKey: ['practice-linked-test', session.testDocId],
+    queryKey: ['practice-linked-test', roundTestDocId],
     queryFn: async () => {
-      const snap = await getDoc(doc(db, 'test_bank', session.testDocId!))
+      const snap = await getDoc(doc(db, 'test_bank', roundTestDocId!))
       return snap.exists() ? ({ id: snap.id, ...snap.data() } as Test) : null
     },
-    enabled: !!session.testDocId,
+    enabled: !!roundTestDocId,
   })
   // Current link from the test bank; older sessions also stored a copy,
   // which stops working once recording tokens are reissued
@@ -227,11 +204,13 @@ function ResultsView({ session, onBack }: { session: PracticeSession; onBack: ()
       query(collection(db, 'practice_scores'), where('sessionId', '==', session.id)),
       snap => {
         const data = snap.docs.map(d => ({ id: d.id, ...d.data() }) as PracticeScore)
-        setScores(data)
+        setAllScores(data)
       }
     )
     return unsub
   }, [session.id])
+
+  const scores = allScores.filter(s => scoreRound(s) === viewRound)
 
   // Shuffle order for name-hidden view — regenerate when scores change (new submissions)
   useEffect(() => {
@@ -255,15 +234,15 @@ function ResultsView({ session, onBack }: { session: PracticeSession; onBack: ()
       })
 
   async function closeSession() {
-    await updateDoc(doc(db, 'practice_sessions', session.id), { status: 'closed' })
+    await closePracticeSession(session.id)
     queryClient.invalidateQueries({ queryKey: ['practice-sessions'] })
     onBack()
   }
 
   async function clearScores() {
-    if (!confirm(`Delete all ${scores.length} scores for this session? This cannot be undone.`)) return
+    if (!confirm(`Delete all ${scores.length} scores${rounds.length > 1 ? ' for this recording' : ' for this session'}? This cannot be undone.`)) return
     setClearing(true)
-    await Promise.all(scores.map(s => deleteDoc(doc(db, 'practice_scores', s.id))))
+    await deletePracticeScores(scores)
     setClearing(false)
   }
 
@@ -314,7 +293,7 @@ function ResultsView({ session, onBack }: { session: PracticeSession; onBack: ()
 
   const dimKeys = DIMENSIONS.map(d => d.key)
   const promotableCount = scores.filter(s => s.raterId && !s.promotedToStandardization).length
-  const promoteDisabledReason = !session.testDocId
+  const promoteDisabledReason = !roundTestDocId
     ? 'Only available for sessions built from a Test Bank recording'
     : promotableCount === 0
       ? 'No Canvas-identified scores yet'
@@ -336,12 +315,28 @@ function ResultsView({ session, onBack }: { session: PracticeSession; onBack: ()
                 <Radio className="size-3" /> Live
               </span>
             )}
-            {session.testLabel && (
-              <span className="text-xs text-muted-foreground truncate">{session.testLabel}</span>
+            {rounds[viewRound - 1]?.testLabel && (
+              <span className="text-xs text-muted-foreground truncate">{rounds[viewRound - 1].testLabel}</span>
             )}
           </div>
         </div>
       </div>
+
+      {rounds.length > 1 && (
+        <div className="flex items-center gap-1 flex-wrap text-sm" role="tablist" aria-label="Recordings on this link">
+          {rounds.map((r, i) => (
+            <button
+              key={i}
+              role="tab"
+              aria-selected={viewRound === i + 1}
+              onClick={() => setViewRound(i + 1)}
+              className={`px-2 py-1 rounded border text-xs ${viewRound === i + 1 ? 'bg-primary text-primary-foreground border-primary' : 'border-input'}`}
+            >
+              {r.testLabel ?? `Recording ${i + 1}`} ({allScores.filter(s => scoreRound(s) === i + 1).length})
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Recording — the trainer plays this here (e.g. over speakers in the
           room) for the whole group; participants only submit scores, they
@@ -397,7 +392,7 @@ function ResultsView({ session, onBack }: { session: PracticeSession; onBack: ()
           {hideNames ? 'Show names' : 'Hide names'}
         </Button>
         {scores.length > 0 && (
-          <Button variant="outline" size="sm" onClick={() => exportCsv(session, scores)}>
+          <Button variant="outline" size="sm" onClick={() => exportCsv(session, allScores)}>
             <Download className="size-3.5 mr-1.5" /> Export CSV
           </Button>
         )}
