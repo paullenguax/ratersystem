@@ -35,6 +35,7 @@ import { MaterialEditorPage } from '@/features/courses/MaterialEditorPage'
 import { ImportCoursesPage } from '@/features/courses/ImportCoursesPage'
 import { TeachPage } from '@/features/courses/TeachPage'
 import { ClassScreenPage } from '@/features/courses/ClassScreenPage'
+import { DocTabPage } from '@/features/courses/DocTabPage'
 import { AssignmentsPage } from '@/features/assignments/AssignmentsPage'
 import { AssignmentReviewPage } from '@/features/assignments/AssignmentReviewPage'
 import { QuickEntryPage } from '@/features/assignments/QuickEntryPage'
@@ -79,6 +80,8 @@ export default function App() {
               <Route path="/practice/:code" element={<PracticeScorePage />} />
               {/* Outside AppShell: it's the window the class sees */}
               <Route path="/courses/:courseId/screen" element={<ProtectedRoute requireTrainer><ClassScreenPage /></ProtectedRoute>} />
+              {/* A document in its own tab, full height */}
+              <Route path="/courses/materials/:materialId/view" element={<ProtectedRoute requireTrainer><DocTabPage /></ProtectedRoute>} />
 
               <Route
                 element={

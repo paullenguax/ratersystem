@@ -554,7 +554,7 @@ export function TeachPage() {
                 <span className="flex-1 min-w-0 truncate font-medium">{openDoc.title}</span>
                 <ShowButton material={openDoc} actions={docActions} />
                 {openDoc.url && (
-                  <Button variant="ghost" size="icon" className="size-8" nativeButton={false} render={<a href={openDoc.url} target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab" />}>
+                  <Button variant="ghost" size="icon" className="size-8" nativeButton={false} render={<Link to={`/courses/materials/${openDoc.id}/view`} target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab" />}>
                     <ExternalLink className="size-4" />
                   </Button>
                 )}

@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore'
 import { FileText, NotebookPen, Upload, Plus, Trash2, Pencil, ExternalLink, FileDown, Eye, ListChecks } from 'lucide-react'
 import { db } from '@/lib/firebase'
 import { useAuth } from '@/context/AuthContext'
+import { viewableDoc } from '@/lib/classScreen'
 import type { CourseMaterial, MaterialPlacement } from '@/types'
 import {
   createNote, deleteMaterial, formatSize, uploadMaterialFile, placementLabel, SCOPE_LABELS, type MaterialTarget,
@@ -211,10 +212,18 @@ export function MaterialsSection({ title = 'Materials', materials, addTargets, d
                         ? <ListChecks className="size-4 text-primary shrink-0" />
                         : <NotebookPen className="size-4 text-muted-foreground shrink-0" />
                       : <FileText className="size-4 text-muted-foreground shrink-0" />}
-                    <button type="button" onClick={() => open(m)} className="flex-1 min-w-0 text-left truncate hover:underline">
-                      {m.title}
-                      {m.kind === 'file' && <ExternalLink className="inline size-3 ml-1 text-muted-foreground" />}
-                    </button>
+                    {m.kind === 'file' && viewableDoc(m) ? (
+                      // Through our own page, so the tab carries the document's name
+                      <Link to={`/courses/materials/${m.id}/view`} target="_blank" rel="noopener" className="flex-1 min-w-0 text-left truncate hover:underline">
+                        {m.title}
+                        <ExternalLink className="inline size-3 ml-1 text-muted-foreground" />
+                      </Link>
+                    ) : (
+                      <button type="button" onClick={() => open(m)} className="flex-1 min-w-0 text-left truncate hover:underline">
+                        {m.title}
+                        {m.kind === 'file' && <ExternalLink className="inline size-3 ml-1 text-muted-foreground" />}
+                      </button>
+                    )}
                     {m.isSessionPlan && <span className="text-[10px] text-primary border border-primary/40 rounded px-1">session plan</span>}
                     {allowDay && m.scope !== 'library' ? (
                       // The day can be corrected in place

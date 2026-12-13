@@ -156,6 +156,8 @@ In any section:
 - **Make plan** turns a note into the **session plan** for its day (see
   **Teaching a course**). **Unset plan** turns it back into an ordinary
   note.
+- Click a PDF or image to open it in its own browser tab, labelled with the
+  item's name.
 - The pencil renames an item and the bin deletes it.
 
 ### Showing a general document on courses

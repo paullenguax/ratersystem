@@ -158,6 +158,7 @@ every course that plays it.
 
 - **PDFs and images** open beside the audio, so playback carries on. Close
   the document with **✕**, or open it in a new tab from its top bar.
+  The tab is named after the document, so you can tell several apart.
 - **Word, PowerPoint and other files** open separately, as the browser can't
   display them. Upload a PDF copy if you want to show one to the class.
 - **Show to class** puts a PDF, image or note on the class screen.
