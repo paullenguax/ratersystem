@@ -14,6 +14,10 @@ interface PhonemeCell {
   // Sounds said around this one when recording ('ə' = "uh"), from GPronTool's
   // src/schwa.js via phonemes.json. Missing in older JSON (then needsSchwa).
   frame?: { before: string; after: string }
+  // Optional: printed as the sound instead of the highlighted letters, and a note
+  // to the actor (set per sound in GPronTool's languages.js)
+  say?: string
+  actorNote?: string
   // Written by GPronTool/generate-phonemes-json.js from src/audioIds.js — the same
   // names the app requests. Without the "-{voice}.mp3" suffix. Missing in old JSON.
   phonemeFile?: string
@@ -331,7 +335,7 @@ function generatePack(langCode: string, lang: LangData, voice: Voice) {
       // Show the example as the actor reads it: native script + romanisation, no gloss
       // ("바다 bada (sea)" → "바다 bada"). cell.word is only the romanised part.
       const shown        = displayExample(cell.example)
-      const phonemeSound = extractPhonemeSound(cell.highlighted, cell.ipa)
+      const phonemeSound = cell.say || extractPhonemeSound(cell.highlighted, cell.ipa)
       const emphasis     = formatEmphasis(cell.highlighted, cell.example)
       const phonemeFile  = `${cell.phonemeFile}-${voice}.mp3`
       const wordFile     = cell.wordFile ? `${cell.wordFile}-${voice}.mp3` : ''
@@ -355,6 +359,7 @@ function generatePack(langCode: string, lang: LangData, voice: Voice) {
           ? `Say the sound [${cell.ipa}] as: **${framed}**`
           : `Say the sound on its own: **-${phonemeSound}-** [${cell.ipa}]`
       actorLines.push(`  ${type === 'tone' ? 'a' : 'b'}) ${soundLine}   → ${phonemeFile}`)
+      if (cell.actorNote) actorLines.push(`     NOTE: ${cell.actorNote}`)
       actorLines.push('')
 
       csvLines.push(`"${lang.name}","${section.title}",${type},"${cell.ipa}","${shown}","${phonemeSound}","${emphasis}","${phonemeFile}"`)

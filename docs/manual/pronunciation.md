@@ -50,6 +50,8 @@ Work through one language at a time.
    - **a-pp-a**: long (double) consonants, held between two "a" vowels.
    - **a-n-pa**, **a-n-ta** …: the Japanese ん sounds, which only occur
      before another consonant or at the end of a word.
+   - **NOTE** lines: a warning for that sound, e.g. which Russian consonant
+     is hard and which is soft. Make sure the actor reads them.
 
    The chart shows the same thing: the extra sounds flash up next to the
    symbol when it plays. A word used for two sounds is listed once; the
