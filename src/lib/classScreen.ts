@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CourseMaterial } from '@/types'
+import type { CourseMaterial, Test } from '@/types'
+import { formatTestNumber } from '@/lib/testNumber'
 
 // The class screen is a second window (/courses/:id/screen) the trainer puts
 // on the projector or shares in Zoom/Teams. It only ever displays what Teach
@@ -11,7 +12,7 @@ export type ScreenSelection =
   | { kind: 'blank' }
   | { kind: 'join'; sessionId: string }
   | { kind: 'results'; sessionId: string }
-  | { kind: 'doc'; materialId: string }
+  | { kind: 'doc'; materialId: string }   // or a recording's notes: notesDocId()
 
 export interface DocContent {
   kind: 'doc'
@@ -20,6 +21,7 @@ export interface DocContent {
   docType: 'pdf' | 'image' | 'markdown'
   url?: string
   markdown?: string
+  keepLines?: boolean   // markdown: show single line breaks as typed
 }
 
 // …and what is actually shown. Results carry levels only, never names.
@@ -48,6 +50,14 @@ export function viewableDoc(m: CourseMaterial): DocContent | null {
     return { kind: 'doc', id: m.id, title: m.title, docType: 'image', url: m.url }
   }
   return null
+}
+
+// A recording's teaching notes, shown like any other document. Titled by
+// number: the class never sees the candidate's name unless the notes say it.
+export const notesDocId = (testId: string) => `notes:${testId}`
+export function notesDoc(t: Test): DocContent | null {
+  if (!t.teachingNotes?.trim()) return null
+  return { kind: 'doc', id: notesDocId(t.id), title: `${formatTestNumber(t.testId, t.category)} notes`, docType: 'markdown', markdown: t.teachingNotes, keepLines: true }
 }
 
 // Teach's side. `content` is what `selection` currently resolves to; null

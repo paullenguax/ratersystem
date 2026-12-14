@@ -12,7 +12,7 @@ import { fetchMaterials, materialDays, materialsForCourse } from '@/lib/courseMa
 import { formatTestNumber } from '@/lib/testNumber'
 import { printDocument } from '@/lib/printDocument'
 import { closePracticeSession, createPracticeSession, nextRecordingOnSameLink, practiceUrl } from '@/lib/practice'
-import { useClassScreen, viewableDoc, type ScreenContent, type ScreenSelection } from '@/lib/classScreen'
+import { notesDoc, notesDocId, useClassScreen, viewableDoc, type DocContent, type ScreenContent, type ScreenSelection } from '@/lib/classScreen'
 import { downloadDay } from '@/lib/downloadDay'
 import { useAuth } from '@/context/AuthContext'
 import { fetchAllTests, formatDateRange } from './CoursesPage'
@@ -45,7 +45,7 @@ export function TeachPage() {
   const [savingNotes, setSavingNotes] = useState(false)
 
   const { data: courses = [], isLoading } = useQuery({ queryKey: ['courses'], queryFn: fetchCourses })
-  const { data: tests = [] } = useQuery({ queryKey: ['tests'], queryFn: fetchAllTests })
+  const { data: tests = [], isLoading: testsLoading } = useQuery({ queryKey: ['tests'], queryFn: fetchAllTests })
   const { data: materials = [], isLoading: materialsLoading } = useQuery({ queryKey: ['course-materials'], queryFn: fetchMaterials })
 
   const { user } = useAuth()
@@ -69,12 +69,18 @@ export function TeachPage() {
     setSelectionState(s)
     if (s.kind === 'doc') setOnScreen(prev => (prev.includes(s.materialId) ? prev : [...prev, s.materialId]))
   }, [])
+  // A course document, or a recording's teaching notes, by its class screen ID
+  const docById = (id: string): DocContent | null => {
+    const t = tests.find(x => notesDocId(x.id) === id)
+    if (t) return notesDoc(t)
+    const m = materials.find(x => x.id === id)
+    return m ? viewableDoc(m) : null
+  }
   const screenContent = ((): ScreenContent | null => {
     if (!selection) return null
     if (selection.kind === 'doc') {
-      if (materialsLoading) return null
-      const m = materials.find(x => x.id === selection.materialId)
-      return (m && viewableDoc(m)) ?? { kind: 'blank' }
+      if (materialsLoading || testsLoading) return null
+      return docById(selection.materialId) ?? { kind: 'blank' }
     }
     if (selection.kind === 'blank') return selection
     // Just started: the live session may take a moment to come through
@@ -252,12 +258,12 @@ export function TeachPage() {
   const openDocContent = openDoc ? viewableDoc(openDoc) : null
   const shownDocId = classScreen.isOpen && selection?.kind === 'doc' ? selection.materialId : null
   const showing = (s: ScreenSelection) => classScreen.isOpen && !!selection && JSON.stringify(selection) === JSON.stringify(s)
-  const stripDocs = onScreen.map(id => materials.find(m => m.id === id)).filter((m): m is CourseMaterial => !!m && !!viewableDoc(m))
+  const stripDocs = onScreen.map(docById).filter((d): d is DocContent => !!d)
   const docActions: DocActions = {
     openId: openDocId,
     shownId: shownDocId,
     onOpen: m => setOpenDocId(m.id),
-    onShow: m => (shownDocId === m.id ? setSelection({ kind: 'blank' }) : showToClass({ kind: 'doc', materialId: m.id })),
+    onShow: id => (shownDocId === id ? setSelection({ kind: 'blank' }) : showToClass({ kind: 'doc', materialId: id })),
   }
 
   // Training audio only: nothing from another pool should leave the app
@@ -521,6 +527,7 @@ export function TeachPage() {
                                   {hasNotes ? 'Edit' : 'Add notes'}
                                 </button>
                                 {t.teachingNotesUpdatedBy && <span>· last edited by {t.teachingNotesUpdatedBy}</span>}
+                                {hasNotes && <span className="ml-auto"><ShowButton id={notesDocId(t.id)} actions={docActions} /></span>}
                               </div>
                             </div>
                           )}
@@ -552,7 +559,7 @@ export function TeachPage() {
             <section aria-label="Document" className="sticky flex flex-col rounded-md border bg-background overflow-hidden" style={{ top: barHeight - 12, height: `calc(100vh - ${barHeight + 84}px)` }}>
               <div className="flex items-center gap-1 border-b px-3 py-1.5 text-sm">
                 <span className="flex-1 min-w-0 truncate font-medium">{openDoc.title}</span>
-                <ShowButton material={openDoc} actions={docActions} />
+                <ShowButton id={openDoc.id} actions={docActions} />
                 {openDoc.url && (
                   <Button variant="ghost" size="icon" className="size-8" nativeButton={false} render={<Link to={`/courses/materials/${openDoc.id}/view`} target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab" />}>
                     <ExternalLink className="size-4" />
@@ -626,11 +633,11 @@ interface DocActions {
   openId: string | null
   shownId: string | null
   onOpen: (m: CourseMaterial) => void
-  onShow: (m: CourseMaterial) => void
+  onShow: (id: string) => void
 }
 
-function ShowButton({ material, actions }: { material: CourseMaterial; actions: DocActions }) {
-  const shown = actions.shownId === material.id
+function ShowButton({ id, actions }: { id: string; actions: DocActions }) {
+  const shown = actions.shownId === id
   return (
     <Button
       type="button"
@@ -639,7 +646,7 @@ function ShowButton({ material, actions }: { material: CourseMaterial; actions: 
       aria-pressed={shown}
       className="h-7 shrink-0 text-xs"
       // Also used inside a <summary>, where a click would fold the note
-      onClick={e => { e.preventDefault(); actions.onShow(material) }}
+      onClick={e => { e.preventDefault(); actions.onShow(id) }}
     >
       <Presentation className="size-3.5 mr-1" /> {shown ? 'On class screen' : 'Show to class'}
     </Button>
@@ -669,7 +676,7 @@ function MaterialsList({ title, items, courseName, actions, emptyHint }: {
                   <button type="button" onClick={() => actions.onOpen(m)} className="flex flex-1 min-w-0 items-center gap-2 text-left hover:underline">
                     <FileText className="size-4 shrink-0 text-muted-foreground" /> <span className="truncate">{m.title}</span>
                   </button>
-                  <ShowButton material={m} actions={actions} />
+                  <ShowButton id={m.id} actions={actions} />
                 </div>
               ) : <a href={m.url ?? undefined} target="_blank" rel="noopener" className="flex items-center gap-2 hover:underline">
                 <FileText className="size-4 text-muted-foreground" /> {m.title} <ExternalLink className="size-3 text-muted-foreground" />
@@ -691,7 +698,7 @@ function NoteItem({ note, courseName, actions }: { note: CourseMaterial; courseN
         <summary className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer">
           <NotebookPen className="size-4 text-muted-foreground" />
           <span className="flex-1">{note.title}</span>
-          <ShowButton material={note} actions={actions} />
+          <ShowButton id={note.id} actions={actions} />
           <Link to={`/courses/materials/${note.id}`} className="text-xs text-muted-foreground hover:underline" onClick={e => e.stopPropagation()}>Edit</Link>
           <button
             type="button"

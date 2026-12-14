@@ -151,6 +151,10 @@ every course that plays it.
   0:42 — listen for the readback error
   1:58 — long pause before the numbers
   ```
+- **Show to class**, under the open notes, puts them on the class screen in
+  large type, headed by the recording's number (**T12 notes**). The class
+  sees everything in the notes, so leave out candidates' names and anything
+  meant only for trainers.
 - Notes show who last edited them. Admins can also edit them in **Test
   Bank** (the **Teaching notes** box on a Training test).
 
@@ -161,7 +165,8 @@ every course that plays it.
   The tab is named after the document, so you can tell several apart.
 - **Word, PowerPoint and other files** open separately, as the browser can't
   display them. Upload a PDF copy if you want to show one to the class.
-- **Show to class** puts a PDF, image or note on the class screen.
+- **Show to class** puts a PDF, image or note on the class screen. A
+  recording's teaching notes have the button too.
 - **Download all**, beside the day's audio, saves the recordings (numbered
   in teaching order) and the day's and whole-course documents as one zip, if
   you prefer to work from a folder. Recordings you play outside RaterSystem

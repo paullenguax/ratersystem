@@ -15,7 +15,8 @@ export function parseTimestamp(text: string): number | null {
 export function TeachingNotesView({ markdown, onSeek }: { markdown: string; onSeek?: (seconds: number) => void }) {
   const linked = onSeek ? markdown.replace(TIMESTAMP, (ts) => `[${ts}](#t)`) : markdown
   return (
-    <div className="manual-prose text-sm">
+    // Line breaks as typed, so a list of timestamps stays one per line
+    <div className="manual-prose text-sm [&_p]:whitespace-pre-line">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{

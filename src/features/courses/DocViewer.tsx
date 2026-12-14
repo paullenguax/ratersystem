@@ -9,7 +9,9 @@ export function DocViewer({ doc, presenting = false }: { doc: DocContent; presen
   if (doc.docType === 'markdown') {
     return (
       <div className="h-full overflow-auto px-6 py-4">
-        <div className="manual-prose max-w-4xl mx-auto">
+        {/* Larger on the class screen, to be read from across a room */}
+        <div className={`manual-prose max-w-4xl mx-auto ${doc.keepLines ? '[&_p]:whitespace-pre-line' : ''}`} style={presenting ? { zoom: 1.5 } : undefined}>
+          {doc.keepLines && <h1>{doc.title}</h1>}
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{doc.markdown ?? ''}</ReactMarkdown>
         </div>
       </div>
