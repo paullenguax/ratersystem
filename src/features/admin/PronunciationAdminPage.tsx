@@ -377,7 +377,9 @@ function ScriptGenerator() {
 
   const { data: phonemeData, isLoading, error } = useQuery<Record<string, LangData>>({
     queryKey: ['phoneme-data'],
-    queryFn: () => fetch(PHONEMES_URL).then(r => r.json()),
+    // SiteGround's cache can serve an old copy after a deploy (old words and
+    // filenames in the pack), so ask for a fresh one every time
+    queryFn: () => fetch(`${PHONEMES_URL}?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.json()),
     staleTime: Infinity,
   })
 
