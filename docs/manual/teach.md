@@ -55,6 +55,21 @@ document, scroll it on the class screen itself. Opening a document for
 yourself never changes the class screen. If your browser blocks the window,
 allow pop-ups for this site.
 
+**Pointing and highlighting.** Move your mouse onto the class screen and use
+the buttons in its bottom right corner:
+
+- **Pointer** turns your mouse into a large red dot that everyone can follow.
+- **Highlight** lets you drag across a line, a table cell or a score to mark
+  it in yellow. Click a mark to remove it, or **Clear** to remove them all.
+  You can still scroll while it's on.
+- The magnifying glasses zoom a PDF or image in and out.
+
+Click **Pointer** or **Highlight** again to turn it off. Marks on a PDF or
+image stay in place as you scroll and zoom, and are still there when you
+switch back to it. Marks on a note disappear if you resize the window or edit
+the note, and marks on results disappear when a new score comes in. Nothing is
+saved to the document: closing the class screen removes all marks.
+
 **Word documents you type into during the session:** keep them in Word.
 Online, share your whole second screen in Zoom or Teams rather than one
 window. Then the class sees whichever is in front there: the class screen
