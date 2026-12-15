@@ -314,6 +314,23 @@ function generatePack(langCode: string, lang: LangData, voice: Voice) {
   let n = 0
   const sep = '='.repeat(70)
   actorLines.push('', sep, `${lang.name.toUpperCase()} – ${voice.toUpperCase()} VOICE`, sep, '')
+  // For non-professional speakers recording at home; delete this block for studio pros
+  actorLines.push(
+    'RECORDING TIPS',
+    '- Record in a quiet room with soft furnishings (a wardrobe full of clothes works well).',
+    '  Turn off fans, air conditioning and notifications.',
+    '- A phone voice-memo app is fine. Hold the phone about 20 cm from your mouth,',
+    '  slightly to one side, and keep that distance the whole time.',
+    '- If your app has noise cancelling or "enhance" settings, turn them off.',
+    '- First, record about 5 seconds of yourself saying the first two items and send it',
+    '  to us to check before you record everything.',
+    '- Speak at your normal volume, clearly and a little slowly. Don\'t whisper or shout.',
+    '- If you make a mistake, just pause and say the item again. We will use the last take.',
+    '- Take a break whenever you need one. A glass of water helps.',
+    '',
+    sep,
+    '',
+  )
   actorLines.push(
     'For each item: (a) say the word naturally, then (b) say the sound.',
     'Where (b) shows extra letters, say them too, smoothly, as one breath:',
