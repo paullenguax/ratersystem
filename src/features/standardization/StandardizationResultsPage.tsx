@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { collection, getDocs, query, where } from 'firebase/firestore'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { collection, getDocs, query, where, doc, updateDoc, Timestamp } from 'firebase/firestore'
 import {
   useReactTable, getCoreRowModel, getSortedRowModel, getFilteredRowModel,
   flexRender, type ColumnDef, type SortingState,
@@ -8,7 +8,9 @@ import {
 import { ChevronUp, ChevronDown, ChevronsUpDown, Play, Square, Download } from 'lucide-react'
 import { db } from '@/lib/firebase'
 import { formatTestNumber } from '@/lib/testNumber'
-import type { Assignment, StandardizationScore, Test } from '@/types'
+import type { Assignment, Person, StandardizationScore, Test } from '@/types'
+import { buildReview, suggestFeedback, type AnyScore } from '@/features/assignments/feedbackReference'
+import { ReferenceScoresPanel } from './ReferenceScoresPanel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -66,6 +68,11 @@ async function fetchStandardizationAssignments(): Promise<Assignment[]> {
   return snap.docs.map(d => ({ id: d.id, ...d.data() }) as Assignment)
 }
 
+async function fetchPeople(): Promise<Person[]> {
+  const snap = await getDocs(collection(db, 'people'))
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }) as Person)
+}
+
 async function fetchTests(): Promise<Test[]> {
   const snap = await getDocs(collection(db, 'test_bank'))
   return snap.docs.map(d => ({ id: d.id, ...d.data() }) as Test)
@@ -86,6 +93,67 @@ export function StandardizationResultsPage() {
     queryKey: ['standardization-assignments'],
     queryFn: fetchStandardizationAssignments,
   })
+
+  const queryClient = useQueryClient()
+  const { data: people = [] } = useQuery({ queryKey: ['people'], queryFn: fetchPeople })
+  // Same "who counts as another rater" rule as the Assignments review page
+  const peerIds = useMemo(
+    () => new Set(people.filter(p => p.role === 'examiner' || p.role === 'admin' || p.canStandardize).map(p => p.id)),
+    [people]
+  )
+
+  const standardizationTests = useMemo(() => {
+    const ids = new Set(assignments.flatMap(a => a.testDocIds))
+    return tests
+      .filter(t => ids.has(t.id))
+      .sort((a, b) => (a.testId ?? 999) - (b.testId ?? 999))
+  }, [assignments, tests])
+
+  const [releasing, setReleasing] = useState(false)
+  const [releaseMessage, setReleaseMessage] = useState<string | null>(null)
+
+  // Release the suggested flags to every confirmed rater who hasn't had
+  // feedback yet. Anyone already released is left alone; to change one
+  // rater's flags, use their assignment's Feedback panel.
+  async function releaseToAllConfirmed() {
+    const pending = assignments.filter(a => a.confirmedAt && !a.review)
+    if (!pending.length) return
+    const testById = new Map(tests.map(t => [t.id, t]))
+    const plans = pending.map(a => {
+      const aTests = a.testDocIds.map(id => testById.get(id)).filter(Boolean) as Test[]
+      const mine = new Map<string, AnyScore>()
+      scores.filter(s => s.assignmentId === a.id).forEach(s => mine.set(s.testDocId, s))
+      const { suggested } = suggestFeedback(a, aTests, mine, scores, peerIds)
+      const flagCount = Object.values(suggested).reduce((n, row) => n + Object.keys(row).length, 0)
+      return { a, aTests, suggested, flagCount }
+    })
+    const ready = plans.filter(p => p.flagCount > 0)
+    const skipped = plans.filter(p => p.flagCount === 0)
+    const msg = [
+      `Release feedback to ${ready.length} rater${ready.length === 1 ? '' : 's'}?`,
+      '',
+      'Each sees their own scores with In line / harsh / lenient indicators on their Standardization page. Reference scores and other raters are never shown.',
+      skipped.length ? `\n${skipped.length} can't be released yet: no reference scores are set and fewer than 3 other people have scored their tests.` : '',
+    ].join('\n')
+    if (!ready.length) { window.alert(msg); return }
+    if (!window.confirm(msg)) return
+    setReleasing(true)
+    setReleaseMessage(null)
+    let done = 0
+    try {
+      const now = Timestamp.now()
+      for (const p of ready) {
+        await updateDoc(doc(db, 'assignments', p.a.id), { review: buildReview(p.a, p.aTests, p.suggested, now) })
+        done++
+      }
+      setReleaseMessage(`Feedback released to ${done} rater${done === 1 ? '' : 's'}.${skipped.length ? ` ${skipped.length} skipped (not enough scores to compare with yet).` : ''}`)
+    } catch (err) {
+      setReleaseMessage(`Released to ${done}, then failed: ${err instanceof Error ? err.message : 'unknown error'}`)
+    } finally {
+      setReleasing(false)
+      queryClient.invalidateQueries({ queryKey: ['standardization-assignments'] })
+    }
+  }
 
   const confirmedIds = useMemo(
     () => new Set(assignments.filter(a => a.confirmedAt).map(a => a.id)),
@@ -110,6 +178,8 @@ export function StandardizationResultsPage() {
     const byName = (x: Assignment, y: Assignment) => x.raterName.localeCompare(y.raterName)
     return {
       confirmed,
+      released: confirmed.filter(a => a.review).sort(byName),
+      awaitingRelease: confirmed.filter(a => !a.review).sort(byName),
       awaitingConfirm: awaitingConfirm.sort(byName),
       inProgress: inProgress.sort(byName),
       notStarted: notStarted.sort(byName),
@@ -249,7 +319,21 @@ export function StandardizationResultsPage() {
             <span><span className="font-semibold text-muted-foreground">{progress.notStarted.length}</span> not started</span>
             <span className="text-muted-foreground ml-auto">{assignments.length} assigned</span>
           </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t pt-2">
+            <span>Feedback: <span className="font-semibold">{progress.released.length}</span> released, <span className="font-semibold">{progress.awaitingRelease.length}</span> confirmed but not released</span>
+            <Button
+              size="sm"
+              className="ml-auto"
+              onClick={releaseToAllConfirmed}
+              disabled={releasing || progress.awaitingRelease.length === 0}
+            >
+              {releasing ? 'Releasing…' : `Release feedback to all confirmed${progress.awaitingRelease.length ? ` (${progress.awaitingRelease.length})` : ''}`}
+            </Button>
+          </div>
+          {releaseMessage && <p className="text-sm">{releaseMessage}</p>}
           {([
+            ['Confirmed, feedback not released', progress.awaitingRelease],
+            ['Feedback released', progress.released],
             ['Scored, not confirmed', progress.awaitingConfirm],
             ['In progress', progress.inProgress],
             ['Not started', progress.notStarted],
@@ -263,6 +347,8 @@ export function StandardizationResultsPage() {
           ))}
         </div>
       )}
+
+      <ReferenceScoresPanel tests={standardizationTests} />
 
       {playingUrl && (
         <audio controls autoPlay src={playingUrl} className="w-full" onEnded={() => setPlayingUrl(null)} />

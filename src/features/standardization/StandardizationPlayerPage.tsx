@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
 import { IcaoSliders, DIMENSIONS, type DimScores } from '@/features/scoring/IcaoSliders'
+import { PreviousSetReview, PreviousSetReviewList, useViewableSets } from '@/features/scoring/PreviousSetReview'
 
 // Independent copy of ScoringPage's fetch/save/confirm mechanics — same
 // review→confirm→lock pattern, but no trainee anonymisation (this is never a
@@ -75,11 +76,14 @@ async function fetchExistingScores(assignmentId: string, raterId: string): Promi
 function AssignmentList({
   assignments,
   onSelect,
+  hasSubmitted,
 }: {
   assignments: Assignment[]
   onSelect: (a: Assignment) => void
+  hasSubmitted: boolean
 }) {
   if (assignments.length === 0) {
+    if (hasSubmitted) return null
     return (
       <div className="text-center py-16">
         <p className="text-muted-foreground">No standardization assignments pending.</p>
@@ -117,6 +121,8 @@ export function StandardizationPlayerPage() {
   const autoOpenAssignmentId = (location.state as { assignmentId?: string } | null)?.assignmentId
 
   const [assignment, setAssignment] = useState<Assignment | null>(null)
+  const [reviewOpen, setReviewOpen] = useState<Assignment | null>(null)
+  const { data: submittedSets = [] } = useViewableSets(user?.uid, 'standardization')
   const [tests, setTests] = useState<Test[]>([])
   const [existingScores, setExistingScores] = useState<Map<string, StandardizationScore>>(new Map())
   const [loadingPlayer, setLoadingPlayer] = useState(false)
@@ -349,6 +355,7 @@ export function StandardizationPlayerPage() {
       await updateDoc(doc(db, 'assignments', assignment.id), { confirmedAt: serverTimestamp() })
       setAssignment(prev => prev ? { ...prev, confirmedAt: Timestamp.now() } : null)
       queryClient.invalidateQueries({ queryKey: ['my-standardization-assignments', user!.uid] })
+      queryClient.invalidateQueries({ queryKey: ['my-viewable-sets', user!.uid, 'standardization'] })
     } finally {
       setConfirming(false)
     }
@@ -366,11 +373,20 @@ export function StandardizationPlayerPage() {
     )
   }
 
+  if (!assignment && reviewOpen) {
+    return (
+      <div className="max-w-2xl">
+        <PreviousSetReview assignment={reviewOpen} anonymise={false} onBack={() => setReviewOpen(null)} />
+      </div>
+    )
+  }
+
   if (!assignment) {
     return (
       <div className="max-w-2xl space-y-4">
         <h1 className="text-2xl font-semibold">Standardization</h1>
-        <AssignmentList assignments={assignments} onSelect={openAssignment} />
+        <AssignmentList assignments={assignments} onSelect={openAssignment} hasSubmitted={submittedSets.length > 0} />
+        <PreviousSetReviewList uid={user.uid} onOpen={setReviewOpen} category="standardization" />
       </div>
     )
   }

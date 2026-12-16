@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
 import { db } from '@/lib/firebase'
 import { fetchAssignmentTests } from '@/lib/safeTests'
-import type { Assignment, ReviewKey, Score, Test } from '@/types'
+import type { Assignment, ReviewKey, Score, StandardizationScore, Test } from '@/types'
 import { Button } from '@/components/ui/button'
 import { FLAG_META, REVIEW_KEYS } from './reviewFlags'
 
@@ -12,52 +12,58 @@ import { FLAG_META, REVIEW_KEYS } from './reviewFlags'
 // the recordings, plus the admin-approved indicators once feedback has been
 // released (assignment.review). The reference levels never reach this page.
 
+// Used for both certification sets (Scoring page) and standardization sets
+// (Standardization page); each page lists only its own category.
+type Category = 'rater_course' | 'standardization'
+type AnyScore = Score | StandardizationScore
+
 // Viewable = submitted and not yet published, or feedback released on it.
 // requestSelfAssignment in functions/index.js applies the same rule when
 // /take-test finds the rater has already finished.
-export function isReviewable(a: Assignment) {
-  if ((a.category ?? 'rater_course') !== 'rater_course') return false
+export function isReviewable(a: Assignment, category: Category = 'rater_course') {
+  if ((a.category ?? 'rater_course') !== category) return false
   return Boolean(a.review) || (Boolean(a.confirmedAt) && a.status !== 'published')
 }
 
-async function fetchViewableSets(uid: string): Promise<Assignment[]> {
+async function fetchViewableSets(uid: string, category: Category): Promise<Assignment[]> {
   const snap = await getDocs(query(collection(db, 'assignments'), where('raterId', '==', uid)))
   const millis = (a: Assignment) => a.review?.releasedAt?.toMillis() ?? a.confirmedAt?.toMillis() ?? 0
   return snap.docs
     .map(d => ({ id: d.id, ...d.data() }) as Assignment)
-    .filter(isReviewable)
+    .filter(a => isReviewable(a, category))
     .sort((a, b) => millis(b) - millis(a))
 }
 
-export function useViewableSets(uid: string | undefined) {
+export function useViewableSets(uid: string | undefined, category: Category = 'rater_course') {
   return useQuery({
-    queryKey: ['my-viewable-sets', uid],
-    queryFn: () => fetchViewableSets(uid!),
+    queryKey: ['my-viewable-sets', uid, category],
+    queryFn: () => fetchViewableSets(uid!, category),
     enabled: !!uid,
   })
 }
 
-async function fetchReviewData(a: Assignment): Promise<{ tests: Test[]; scores: Map<string, Score> }> {
+async function fetchReviewData(a: Assignment): Promise<{ tests: Test[]; scores: Map<string, AnyScore> }> {
+  const scoresCollection = (a.category ?? 'rater_course') === 'standardization' ? 'standardization_scores' : 'scores'
   const [tests, scoreSnap] = await Promise.all([
     fetchAssignmentTests(a.id),
     // raterId filter: the rules only let a rater read their own scores
-    getDocs(query(collection(db, 'scores'), where('assignmentId', '==', a.id), where('raterId', '==', a.raterId))),
+    getDocs(query(collection(db, scoresCollection), where('assignmentId', '==', a.id), where('raterId', '==', a.raterId))),
   ])
   // fetchAssignmentTests sorts as the player does, so Candidate A matches
-  const scores = new Map<string, Score>()
+  const scores = new Map<string, AnyScore>()
   scoreSnap.docs.forEach(d => {
-    const s = { id: d.id, ...d.data() } as Score
+    const s = { id: d.id, ...d.data() } as AnyScore
     scores.set(s.testDocId, s)
   })
   return { tests, scores }
 }
 
-function scoreFor(s: Score, key: ReviewKey) {
+function scoreFor(s: AnyScore, key: ReviewKey) {
   return key === 'overall' ? s.overallLevel : s[key]
 }
 
-export function PreviousSetReviewList({ uid, onOpen }: { uid: string; onOpen: (a: Assignment) => void }) {
-  const { data: sets = [] } = useViewableSets(uid)
+export function PreviousSetReviewList({ uid, onOpen, category = 'rater_course' }: { uid: string; onOpen: (a: Assignment) => void; category?: Category }) {
+  const { data: sets = [] } = useViewableSets(uid, category)
   if (!sets.length) return null
 
   return (
@@ -72,7 +78,9 @@ export function PreviousSetReviewList({ uid, onOpen }: { uid: string; onOpen: (a
           <p className="text-sm text-muted-foreground mt-0.5">
             {a.sessionName} · {a.review
               ? 'listen again and see how your scores compared'
-              : 'view only: listen again and see the scores you gave'}
+              : category === 'standardization'
+                ? 'submitted: your feedback will appear here once it\'s released'
+                : 'view only: listen again and see the scores you gave'}
           </p>
         </button>
       ))}
@@ -90,6 +98,7 @@ export function PreviousSetReview({ assignment, anonymise, onBack }: {
     queryFn: () => fetchReviewData(assignment),
   })
   const [speed, setSpeed] = useState(1)
+  const standardization = (assignment.category ?? 'rater_course') === 'standardization'
 
   return (
     <div className="space-y-4">
@@ -103,9 +112,13 @@ export function PreviousSetReview({ assignment, anonymise, onBack }: {
         <p className="text-sm text-muted-foreground mt-1">
           {assignment.sessionName}. Your scores are submitted and can no longer be changed, but you can
           listen to each recording again alongside the scores you gave.{' '}
-          {assignment.review
-            ? <>The indicators show where your scores were in line with the expected level and where they were harsher or more lenient. See your trainer's email for detailed comments.</>
-            : <>We'll be in touch with your feedback.</>}
+          {standardization
+            ? (assignment.review
+              ? <>The indicators show where your scores were in line and where they were harsher or more lenient. Under each recording it says what your scores were compared with: the reference level agreed for that recording, or the scores the rest of the group gave.</>
+              : <>Your feedback will appear here once it's released.</>)
+            : (assignment.review
+              ? <>The indicators show where your scores were in line with the expected level and where they were harsher or more lenient. See your trainer's email for detailed comments.</>
+              : <>We'll be in touch with your feedback.</>)}
         </p>
       </div>
 
@@ -137,6 +150,13 @@ export function PreviousSetReview({ assignment, anonymise, onBack }: {
             return (
               <section key={test.id} className="rounded-lg border p-4 space-y-3" aria-label={label}>
                 <h2 className="font-medium">{label}</h2>
+                {standardization && assignment.review?.basis?.[test.id] && (
+                  <p className="text-xs text-muted-foreground">
+                    {assignment.review.basis[test.id] === 'reference'
+                      ? 'Compared with the reference level agreed for this recording.'
+                      : 'Compared with the scores the rest of the group gave this recording.'}
+                  </p>
+                )}
                 {test.recordingUrl ? (
                   <audio
                     controls
@@ -175,6 +195,9 @@ export function PreviousSetReview({ assignment, anonymise, onBack }: {
                   </ul>
                 ) : (
                   <p className="text-sm text-muted-foreground">You didn't score this one.</p>
+                )}
+                {score && 'comments' in score && score.comments && (
+                  <p className="text-sm text-muted-foreground whitespace-pre-wrap"><span className="font-medium text-foreground">Your comments:</span> {score.comments}</p>
                 )}
               </section>
             )

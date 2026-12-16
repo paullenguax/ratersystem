@@ -3,43 +3,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { doc, updateDoc, deleteField, Timestamp } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { formatTestNumber } from '@/lib/testNumber'
-import type { Assignment, AssignmentReview, ReviewFlag, ReviewKey, Score, StandardizationScore, Test } from '@/types'
+import type { Assignment, ReviewFlag, ReviewKey, Test } from '@/types'
 import { Button } from '@/components/ui/button'
-import { FLAG_META, FLAG_ORDER, REVIEW_KEYS, suggestFlag } from '@/features/scoring/reviewFlags'
-
-type AnyScore = Score | StandardizationScore
-type Source = 'benchmark' | 'calibrated' | 'senior'
-type Reference = { value: number; source: Source; n?: number }
-
-const SOURCE_LABEL: Record<Source, string> = {
-  benchmark: 'panel benchmark',
-  calibrated: 'Rasch calibration',
-  senior: 'senior-rater mean',
-}
-
-// Fewer senior scores than this is too thin to call a rater "out of line"
-const MIN_SENIOR_SCORES = 3
-
-function mean(vals: number[]) {
-  return vals.reduce((a, b) => a + b, 0) / vals.length
-}
-
-function valueOf(s: AnyScore, key: ReviewKey): number {
-  return key === 'overall' ? s.overallLevel : (s[key] as number)
-}
-
-// Best available reference per criterion. Panel benchmark wins everywhere it
-// exists; for the overall level the Rasch calibration comes next (it already
-// adjusts for rater severity); otherwise the mean of senior raters' scores,
-// excluding this rater's own, if there are enough of them.
-function referenceFor(test: Test, key: ReviewKey, seniorScores: AnyScore[]): Reference | null {
-  if (test.benchmark) return { value: test.benchmark[key], source: 'benchmark' }
-  if (key === 'overall' && test.calibratedLevel != null) return { value: test.calibratedLevel, source: 'calibrated' }
-  if (seniorScores.length >= MIN_SENIOR_SCORES) {
-    return { value: mean(seniorScores.map(s => valueOf(s, key))), source: 'senior', n: seniorScores.length }
-  }
-  return null
-}
+import { FLAG_META, FLAG_ORDER, REVIEW_KEYS } from '@/features/scoring/reviewFlags'
+import { type AnyScore, MIN_OTHER_SCORES, SOURCE_LABEL, SOURCE_MARK, buildReview, isStandardizationAssignment, suggestFeedback, valueOf } from './feedbackReference'
 
 type Draft = Record<string, Partial<Record<ReviewKey, ReviewFlag>>>
 
@@ -56,35 +23,11 @@ export function RaterFeedbackPanel({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const references = useMemo(() => {
-    const m = new Map<string, Partial<Record<ReviewKey, Reference>>>()
-    for (const test of tests) {
-      const seniors = allTestScores.filter(s =>
-        s.testDocId === test.id && seniorIds.has(s.raterId) && s.assignmentId !== assignment.id)
-      const refs: Partial<Record<ReviewKey, Reference>> = {}
-      for (const { key } of REVIEW_KEYS) {
-        const r = referenceFor(test, key, seniors)
-        if (r) refs[key] = r
-      }
-      m.set(test.id, refs)
-    }
-    return m
-  }, [tests, allTestScores, seniorIds, assignment.id])
-
-  const suggested = useMemo(() => {
-    const d: Draft = {}
-    for (const test of tests) {
-      const rs = raterScoreMap.get(test.id)
-      if (!rs) continue
-      const refs = references.get(test.id) ?? {}
-      d[test.id] = {}
-      for (const { key } of REVIEW_KEYS) {
-        const r = refs[key]
-        if (r) d[test.id][key] = suggestFlag(valueOf(rs, key), r.value)
-      }
-    }
-    return d
-  }, [tests, raterScoreMap, references])
+  const standardization = isStandardizationAssignment(assignment)
+  const { references, suggested } = useMemo(
+    () => suggestFeedback(assignment, tests, raterScoreMap, allTestScores, seniorIds),
+    [assignment, tests, raterScoreMap, allTestScores, seniorIds],
+  )
 
   // Start from what was released, if anything; otherwise from the suggestions.
   const [draft, setDraft] = useState<Draft>({})
@@ -111,17 +54,12 @@ export function RaterFeedbackPanel({
 
   async function release() {
     const verb = assignment.review ? 'Update the feedback' : 'Release this feedback'
-    if (!window.confirm(`${verb} for ${assignment.raterName}?\n\nThey'll see their own scores with these indicators on their My Assignments page. Reference levels are never shown.`)) return
+    const where = standardization ? 'Standardization page' : 'My Assignments page'
+    if (!window.confirm(`${verb} for ${assignment.raterName}?\n\nThey'll see their own scores with these indicators on their ${where}. Reference levels are never shown.`)) return
     setSaving(true)
     setError(null)
     try {
-      // Only tests still on the assignment, and only flags actually set
-      const flags: Draft = {}
-      for (const t of tests) {
-        const row = draft[t.id]
-        if (row && Object.keys(row).length) flags[t.id] = row
-      }
-      const review: AssignmentReview = { releasedAt: Timestamp.now(), flags }
+      const review = buildReview(assignment, tests, draft, Timestamp.now())
       await updateDoc(doc(db, 'assignments', assignment.id), { review })
       setTouched(false)
       queryClient.invalidateQueries({ queryKey: ['assignment', assignment.id] })
@@ -160,7 +98,7 @@ export function RaterFeedbackPanel({
           <h2 className="font-semibold">Feedback for rater</h2>
           <p className="text-sm text-muted-foreground">
             {released
-              ? <>Released {releasedOn}. {assignment.raterName} can see these indicators on their My Assignments page.</>
+              ? <>Released {releasedOn}. {assignment.raterName} can see these indicators on their {standardization ? 'Standardization' : 'My Assignments'} page.</>
               : <>Not released. Adjust the suggested indicators, then release. {assignment.raterName} sees only their own scores and the indicators — never the reference.</>}
           </p>
         </div>
@@ -211,7 +149,7 @@ export function RaterFeedbackPanel({
                             title={ref ? `${SOURCE_LABEL[ref.source]}${ref.n ? ` (${ref.n} raters)` : ''}` : 'No reference available'}
                           >
                             {ref ? (ref.value % 1 === 0 ? ref.value : ref.value.toFixed(1)) : '—'}
-                            {ref && <sup className="ml-0.5">{ref.source === 'benchmark' ? 'B' : ref.source === 'calibrated' ? 'R' : 'S'}</sup>}
+                            {ref && <sup className="ml-0.5">{SOURCE_MARK[ref.source]}</sup>}
                           </span>
                         </div>
                         <select
@@ -235,7 +173,9 @@ export function RaterFeedbackPanel({
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        Reference: <sup>B</sup> panel benchmark · <sup>R</sup> Rasch calibration (overall only) · <sup>S</sup> mean of senior raters ({MIN_SENIOR_SCORES}+ needed).
+        {standardization
+          ? <>Reference: <sup>A</sup> agreed reference score (set on Standardization Results) · <sup>G</sup> mean of the other raters ({MIN_OTHER_SCORES}+ needed). The rater is told which one was used.</>
+          : <>Reference: <sup>B</sup> panel benchmark · <sup>R</sup> Rasch calibration (overall only) · <sup>S</sup> mean of senior raters ({MIN_OTHER_SCORES}+ needed).</>}
         Suggested: under 0.75 band off = in line, under 1.5 = a little, 1.5+ = much too. A ring marks a choice that differs from the suggestion.
       </p>
     </section>

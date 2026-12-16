@@ -32,3 +32,17 @@ ticked **Can do standardization work** on your People record.
   change them.
 - You see the candidate's name. Standardization isn't a blind exam.
 - You can't see anyone else's scores.
+
+## Your feedback
+
+When your feedback is released, it appears on the **Standardization** page
+under **Feedback on your submitted set**. Click it to see:
+
+- each recording again, with your scores and comments;
+- an indicator for each criterion and your overall level: **In line**,
+  **A little harsh** or **lenient**, or **Much too harsh** or **lenient**;
+- what your scores were compared with: either the reference level agreed for
+  that recording, or the scores the rest of the group gave.
+
+You won't see anyone else's scores or names, or the reference levels
+themselves.

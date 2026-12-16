@@ -403,7 +403,7 @@ export function AssignmentReviewPage() {
         </table>
       </div>
 
-      {(assignment.category ?? 'rater_course') === 'rater_course' && (
+      {['rater_course', 'standardization'].includes(assignment.category ?? 'rater_course') && (
         <RaterFeedbackPanel
           assignment={assignment}
           tests={tests}

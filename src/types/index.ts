@@ -51,6 +51,9 @@ export interface AssignmentReview {
   releasedAt: Timestamp
   // testDocId → criterion → flag; a missing key means "show no indicator"
   flags: Record<string, Partial<Record<ReviewKey, ReviewFlag>>>
+  // Standardization only: what each test's flags were compared against, so
+  // the rater's view can say so. 'group' = mean of the other raters' scores.
+  basis?: Record<string, 'reference' | 'group'>
 }
 
 export interface Session {
@@ -715,6 +718,20 @@ export interface Test {
     agreedAt: Timestamp
   }
   anchor?: boolean
+  // Standardization tests only: the reference levels an admin agreed for this
+  // recording (Standardization Results → Reference scores). When set, rater
+  // feedback compares against these instead of the group mean. Overall is the
+  // lowest of the six, per ICAO. Never sent to raters (safeTest whitelist).
+  standardizationReference?: {
+    pronunciation: number
+    structure: number
+    vocabulary: number
+    fluency: number
+    comprehension: number
+    interactions: number
+    overall: number
+    setAt?: Timestamp
+  }
   notes?: string
   // Markdown shown to trainers in the Teach view: what to point out to the
   // class. "1:23"-style timestamps become jump-to buttons. Trainers may edit
