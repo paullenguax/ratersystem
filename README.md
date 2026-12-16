@@ -1617,4 +1617,4 @@ sidebar as "User Manual".
 
 ## Last updated
 
-2026-12-16 (Standardization: player auto-opens a lone/linked assignment; results page shows confirmation status + progress panel)
+2026-12-16 (Standardization: player auto-opens a lone/linked assignment; results page shows confirmation status + progress panel; manual's Standardization page gated like the tab, admin content moved to Standardization Results)

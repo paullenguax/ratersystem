@@ -17,8 +17,10 @@ interface Section {
   slug: string
   title: string
   file: string
-  // 'trainer' follows the Courses tab: anyone with the Trainer tick, plus admins
-  roles: Role[] | 'all' | 'trainer'
+  // 'trainer' follows the Courses tab: anyone with the Trainer tick, plus admins.
+  // 'standardization' follows the Standardization tab: admins, examiners, and
+  // anyone with Can do standardization work ticked.
+  roles: Role[] | 'all' | 'trainer' | 'standardization'
 }
 
 // Order here is the order in the sidebar.
@@ -26,7 +28,7 @@ const SECTIONS: Section[] = [
   { slug: 'overview', title: 'Overview', file: 'overview.md', roles: 'all' },
   { slug: 'dashboard', title: 'Dashboard', file: 'dashboard.md', roles: 'all' },
   { slug: 'scoring', title: 'Scoring', file: 'scoring.md', roles: ['admin', 'senior_rater', 'trainee'] },
-  { slug: 'standardization', title: 'Standardization', file: 'standardization.md', roles: ['admin', 'senior_rater', 'trainee', 'examiner'] },
+  { slug: 'standardization', title: 'Standardization', file: 'standardization.md', roles: 'standardization' },
   { slug: 'sample-collection', title: 'Sample Collection', file: 'sample-collection.md', roles: ['admin', 'senior_rater', 'trainee'] },
   { slug: 'feedback-reports', title: 'Feedback', file: 'feedback-reports.md', roles: ['admin', 'senior_rater'] },
   { slug: 'people', title: 'People', file: 'people.md', roles: ['admin'] },
@@ -52,17 +54,18 @@ function bodyFor(file: string): string {
   return key ? FILES[key] : `# Not written yet\n\nThis section (\`${file}\`) hasn't been documented yet.`
 }
 
-function visibleTo(role: Role | null, isTrainer: boolean): Section[] {
+function visibleTo(role: Role | null, isTrainer: boolean, canStandardize: boolean): Section[] {
   return SECTIONS.filter(s =>
     s.roles === 'all' ? true
       : s.roles === 'trainer' ? isTrainer
-        : role != null && s.roles.includes(role))
+        : s.roles === 'standardization' ? role === 'admin' || role === 'examiner' || canStandardize
+          : role != null && s.roles.includes(role))
 }
 
 export function ManualPage() {
-  const { role, isTrainer } = useAuth()
+  const { role, isTrainer, canStandardize } = useAuth()
   const { slug } = useParams()
-  const sections = useMemo(() => visibleTo(role, isTrainer), [role, isTrainer])
+  const sections = useMemo(() => visibleTo(role, isTrainer, canStandardize), [role, isTrainer, canStandardize])
   const current = sections.find(s => s.slug === slug) ?? sections[0]
 
   if (slug && !sections.some(s => s.slug === slug)) {
