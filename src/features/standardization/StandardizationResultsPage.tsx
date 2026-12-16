@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { collection, getDocs } from 'firebase/firestore'
+import { collection, getDocs, query, where } from 'firebase/firestore'
 import {
   useReactTable, getCoreRowModel, getSortedRowModel, getFilteredRowModel,
   flexRender, type ColumnDef, type SortingState,
@@ -8,7 +8,7 @@ import {
 import { ChevronUp, ChevronDown, ChevronsUpDown, Play, Square, Download } from 'lucide-react'
 import { db } from '@/lib/firebase'
 import { formatTestNumber } from '@/lib/testNumber'
-import type { StandardizationScore, Test } from '@/types'
+import type { Assignment, StandardizationScore, Test } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -22,8 +22,8 @@ const DIMS: { key: keyof StandardizationScore; abbr: string; label: string }[] =
   { key: 'interactions',   abbr: 'INT', label: 'Interactions' },
 ]
 
-function exportCsv(scores: StandardizationScore[]) {
-  const header = ['Event', 'Rater', 'Test', 'Candidate', 'Pronunciation', 'Structure', 'Vocabulary', 'Fluency', 'Comprehension', 'Interactions', 'Overall', 'Comments', 'Submitted']
+function exportCsv(scores: StandardizationScore[], confirmedIds: Set<string>) {
+  const header = ['Event', 'Rater', 'Test', 'Candidate', 'Pronunciation', 'Structure', 'Vocabulary', 'Fluency', 'Comprehension', 'Interactions', 'Overall', 'Comments', 'Submitted', 'Confirmed']
   const rows = scores.map(s => [
     s.sessionName,
     s.raterName,
@@ -34,6 +34,7 @@ function exportCsv(scores: StandardizationScore[]) {
     s.overallLevel,
     s.comments ?? '',
     s.createdAt ? new Date((s.createdAt as unknown as { seconds: number }).seconds * 1000).toISOString() : '',
+    confirmedIds.has(s.assignmentId) ? 'Yes' : 'No',
   ])
   const csv = [header, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')
   const blob = new Blob([csv], { type: 'text/csv' })
@@ -57,6 +58,14 @@ async function fetchStandardizationScores(): Promise<StandardizationScore[]> {
     .sort((a, b) => ((b.createdAt as any)?.seconds ?? 0) - ((a.createdAt as any)?.seconds ?? 0))
 }
 
+// Scores are saved per test as the rater goes, so they exist before the rater
+// confirms — and stay editable until then. Confirmation lives on the
+// assignment (confirmedAt), so we need these to tell locked from provisional.
+async function fetchStandardizationAssignments(): Promise<Assignment[]> {
+  const snap = await getDocs(query(collection(db, 'assignments'), where('category', '==', 'standardization')))
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }) as Assignment)
+}
+
 async function fetchTests(): Promise<Test[]> {
   const snap = await getDocs(collection(db, 'test_bank'))
   return snap.docs.map(d => ({ id: d.id, ...d.data() }) as Test)
@@ -73,6 +82,39 @@ export function StandardizationResultsPage() {
   })
 
   const { data: tests = [] } = useQuery({ queryKey: ['tests'], queryFn: fetchTests })
+  const { data: assignments = [] } = useQuery({
+    queryKey: ['standardization-assignments'],
+    queryFn: fetchStandardizationAssignments,
+  })
+
+  const confirmedIds = useMemo(
+    () => new Set(assignments.filter(a => a.confirmedAt).map(a => a.id)),
+    [assignments]
+  )
+
+  // Per-rater progress, for chasing people who haven't finished or confirmed
+  const progress = useMemo(() => {
+    const scoredByAssignment = new Map<string, number>()
+    scores.forEach(s => scoredByAssignment.set(s.assignmentId, (scoredByAssignment.get(s.assignmentId) ?? 0) + 1))
+    const confirmed: Assignment[] = []
+    const awaitingConfirm: Assignment[] = []
+    const inProgress: Assignment[] = []
+    const notStarted: Assignment[] = []
+    assignments.forEach(a => {
+      const n = scoredByAssignment.get(a.id) ?? 0
+      if (a.confirmedAt) confirmed.push(a)
+      else if (n >= a.testDocIds.length && n > 0) awaitingConfirm.push(a)
+      else if (n > 0) inProgress.push(a)
+      else notStarted.push(a)
+    })
+    const byName = (x: Assignment, y: Assignment) => x.raterName.localeCompare(y.raterName)
+    return {
+      confirmed,
+      awaitingConfirm: awaitingConfirm.sort(byName),
+      inProgress: inProgress.sort(byName),
+      notStarted: notStarted.sort(byName),
+    }
+  }, [assignments, scores])
   const recordingUrlByTestId = useMemo(
     () => new Map(tests.map(t => [t.id, t.recordingUrl])),
     [tests]
@@ -169,6 +211,14 @@ export function StandardizationResultsPage() {
         )
       },
     },
+    {
+      id: 'confirmed',
+      accessorFn: row => (confirmedIds.has(row.assignmentId) ? 1 : 0),
+      header: 'Status',
+      cell: ({ row }) => confirmedIds.has(row.original.assignmentId)
+        ? <span className="text-xs text-green-700">Confirmed</span>
+        : <span className="text-xs text-amber-700" title="Saved but not confirmed — the rater can still change it">Not confirmed</span>,
+    },
   ]
 
   const table = useReactTable({
@@ -185,10 +235,34 @@ export function StandardizationResultsPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Standardization Results</h1>
-        <Button variant="outline" size="sm" onClick={() => exportCsv(filtered)} disabled={filtered.length === 0}>
+        <Button variant="outline" size="sm" onClick={() => exportCsv(filtered, confirmedIds)} disabled={filtered.length === 0}>
           <Download className="size-4 mr-2" /> Export CSV
         </Button>
       </div>
+
+      {assignments.length > 0 && (
+        <div className="rounded-md border p-3 text-sm space-y-2">
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
+            <span><span className="font-semibold text-green-700">{progress.confirmed.length}</span> confirmed</span>
+            <span><span className="font-semibold text-amber-700">{progress.awaitingConfirm.length}</span> scored, not confirmed</span>
+            <span><span className="font-semibold">{progress.inProgress.length}</span> in progress</span>
+            <span><span className="font-semibold text-muted-foreground">{progress.notStarted.length}</span> not started</span>
+            <span className="text-muted-foreground ml-auto">{assignments.length} assigned</span>
+          </div>
+          {([
+            ['Scored, not confirmed', progress.awaitingConfirm],
+            ['In progress', progress.inProgress],
+            ['Not started', progress.notStarted],
+          ] as const).filter(([, list]) => list.length > 0).map(([label, list]) => (
+            <details key={label}>
+              <summary className="cursor-pointer text-muted-foreground">{label} ({list.length})</summary>
+              <p className="mt-1 pl-4 text-muted-foreground">
+                {list.map(a => `${a.raterName} (${a.sessionName})`).join(', ')}
+              </p>
+            </details>
+          ))}
+        </div>
+      )}
 
       {playingUrl && (
         <audio controls autoPlay src={playingUrl} className="w-full" onEnded={() => setPlayingUrl(null)} />

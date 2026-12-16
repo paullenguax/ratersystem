@@ -193,7 +193,7 @@ export function DashboardPage() {
           {myAssignments.map(a => (
             <button
               key={a.id}
-              onClick={() => navigate(a.category === 'standardization' ? '/standardization' : '/scoring')}
+              onClick={() => a.category === 'standardization' ? navigate('/standardization', { state: { assignmentId: a.id } }) : navigate('/scoring')}
               className="w-full text-left rounded-lg border p-4 hover:bg-muted/50 transition-colors"
             >
               <div className="flex items-center justify-between gap-4">

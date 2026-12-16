@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useLocation } from 'react-router-dom'
 import {
   collection, getDocs, query, where,
   addDoc, updateDoc, doc, serverTimestamp, Timestamp,
@@ -112,6 +113,8 @@ function AssignmentList({
 export function StandardizationPlayerPage() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const location = useLocation()
+  const autoOpenAssignmentId = (location.state as { assignmentId?: string } | null)?.assignmentId
 
   const [assignment, setAssignment] = useState<Assignment | null>(null)
   const [tests, setTests] = useState<Test[]>([])
@@ -137,6 +140,19 @@ export function StandardizationPlayerPage() {
     queryFn: () => fetchMyAssignments(user!.uid),
     enabled: !!user?.uid,
   })
+
+  // Skip the picker when there's nothing to pick: open the assignment the
+  // Dashboard card pointed at, or the only pending one. Runs once per visit,
+  // so "Assignments" (back) still shows the list afterwards.
+  const [autoHandled, setAutoHandled] = useState(false)
+  useEffect(() => {
+    if (autoHandled || isLoading || !user?.uid) return
+    const target = autoOpenAssignmentId
+      ? assignments.find(a => a.id === autoOpenAssignmentId)
+      : assignments.length === 1 ? assignments[0] : undefined
+    if (target) openAssignment(target)
+    setAutoHandled(true)
+  }, [autoHandled, isLoading, assignments, autoOpenAssignmentId, user?.uid]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function openAssignment(a: Assignment) {
     setLoadingPlayer(true)
