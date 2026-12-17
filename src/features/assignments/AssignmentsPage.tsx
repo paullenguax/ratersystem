@@ -17,13 +17,7 @@ import { Badge } from '@/components/ui/badge'
 import { CategoryBadge } from '@/components/CategoryBadge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-
-const STATUS_VARIANT: Record<Assignment['status'], 'default' | 'secondary' | 'outline' | 'destructive'> = {
-  pending:   'secondary',
-  submitted: 'default',
-  reviewed:  'outline',
-  published: 'outline',
-}
+import { assignmentStatusLabel, assignmentStatusOrder, assignmentStatusVariant } from '@/lib/assignmentStatus'
 
 async function fetchAssignments(): Promise<Assignment[]> {
   const snap = await getDocs(collection(db, 'assignments'))
@@ -146,14 +140,8 @@ export function AssignmentsPage() {
       id: 'status',
       accessorKey: 'status',
       header: 'Status',
-      sortingFn: (a, b) => {
-        const order = { pending: 0, submitted: 1, reviewed: 2, published: 3 }
-        return order[a.original.status] - order[b.original.status]
-      },
-      cell: ({ getValue }) => {
-        const s = getValue() as Assignment['status']
-        return <Badge variant={STATUS_VARIANT[s]}>{s.charAt(0).toUpperCase() + s.slice(1)}</Badge>
-      },
+      sortingFn: (a, b) => assignmentStatusOrder(a.original) - assignmentStatusOrder(b.original),
+      cell: ({ row }) => <Badge variant={assignmentStatusVariant(row.original)}>{assignmentStatusLabel(row.original)}</Badge>,
     },
     {
       id: 'notes',

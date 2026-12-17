@@ -9,6 +9,7 @@ import type { Assignment, Person, Score, StandardizationScore, Test } from '@/ty
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { RaterFeedbackPanel } from './RaterFeedbackPanel'
+import { assignmentStatusLabel, assignmentStatusVariant } from '@/lib/assignmentStatus'
 
 // Score and StandardizationScore share every field this page reads
 // (dims/overallLevel/raterId/raterName/testDocId/assignmentId) — the only
@@ -28,10 +29,6 @@ const DIMS = [
   { key: 'comprehension' as const, abbr: 'COM' },
   { key: 'interactions'  as const, abbr: 'INT' },
 ]
-
-const STATUS_VARIANT: Record<Assignment['status'], 'default' | 'secondary' | 'outline'> = {
-  pending: 'secondary', submitted: 'default', reviewed: 'outline', published: 'outline',
-}
 
 function mean(vals: number[]) {
   return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null
@@ -226,9 +223,7 @@ export function AssignmentReviewPage() {
           <p className="font-semibold truncate">{assignment.raterName}</p>
           <p className="text-xs text-muted-foreground">{assignment.sessionName}</p>
         </div>
-        <Badge variant={STATUS_VARIANT[assignment.status]}>
-          {assignment.status.charAt(0).toUpperCase() + assignment.status.slice(1)}
-        </Badge>
+        <Badge variant={assignmentStatusVariant(assignment)}>{assignmentStatusLabel(assignment)}</Badge>
       </div>
 
       <div className="flex gap-4 text-sm text-muted-foreground">

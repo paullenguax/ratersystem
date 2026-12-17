@@ -7,18 +7,18 @@ import { useAuth } from '@/context/AuthContext'
 import type { Assignment, Person, Score, Session } from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-
-const STATUS_VARIANT: Record<Assignment['status'], 'default' | 'secondary' | 'outline'> = {
-  pending: 'secondary', submitted: 'default', reviewed: 'outline', published: 'outline',
-}
+import { assignmentStatusLabel, assignmentStatusVariant } from '@/lib/assignmentStatus'
 
 async function fetchAll() {
-  const [people, tests, sessions, assignments, scores] = await Promise.all([
+  const [people, tests, sessions, assignments, scores, stdScores] = await Promise.all([
     getDocs(collection(db, 'people')),
     getDocs(collection(db, 'test_bank')),
     getDocs(collection(db, 'sessions')),
     getDocs(collection(db, 'assignments')),
     getDocs(collection(db, 'scores')),
+    // Standardization work is scored into its own collection; needed for the
+    // progress column, otherwise those assignments always show 0 scored
+    getDocs(collection(db, 'standardization_scores')),
   ])
   return {
     people:      people.docs.map(d => ({ id: d.id, ...d.data() }) as Person),
@@ -26,6 +26,7 @@ async function fetchAll() {
     sessions:    sessions.docs.map(d => ({ id: d.id, ...d.data() }) as Session),
     assignments: assignments.docs.map(d => ({ id: d.id, ...d.data() }) as Assignment),
     scores:      scores.docs.map(d => ({ id: d.id, ...d.data() }) as Score),
+    stdScoreAssignmentIds: stdScores.docs.map(d => d.data().assignmentId as string),
   }
 }
 
@@ -85,6 +86,9 @@ export function DashboardPage() {
     const scoresByAssignment = new Map<string, number>()
     data.scores.forEach(s => {
       scoresByAssignment.set(s.assignmentId, (scoresByAssignment.get(s.assignmentId) ?? 0) + 1)
+    })
+    data.stdScoreAssignmentIds.forEach(id => {
+      scoresByAssignment.set(id, (scoresByAssignment.get(id) ?? 0) + 1)
     })
 
     const statCards = [
@@ -161,9 +165,7 @@ export function DashboardPage() {
                             </div>
                           </td>
                           <td className="px-4 py-2">
-                            <Badge variant={STATUS_VARIANT[a.status]}>
-                              {a.status.charAt(0).toUpperCase() + a.status.slice(1)}
-                            </Badge>
+                            <Badge variant={assignmentStatusVariant(a)}>{assignmentStatusLabel(a)}</Badge>
                           </td>
                           <td className="px-4 py-2 text-right">
                             <Button variant="ghost" size="sm" onClick={() => navigate(`/assignments/${a.id}`)}>
@@ -218,9 +220,7 @@ export function DashboardPage() {
                     </div>
                   </div>
                 </div>
-                <Badge variant={STATUS_VARIANT[a.status]}>
-                  {a.status.charAt(0).toUpperCase() + a.status.slice(1)}
-                </Badge>
+                <Badge variant={assignmentStatusVariant(a)}>{assignmentStatusLabel(a)}</Badge>
               </div>
             </button>
           ))}

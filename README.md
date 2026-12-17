@@ -1618,4 +1618,4 @@ sidebar as "User Manual".
 
 ## Last updated
 
-2026-12-16 (Standardization: player auto-opens a lone/linked assignment; results page shows confirmation status + progress panel; manual's Standardization page gated like the tab, admin content moved to Standardization Results; standardization feedback release with optional reference scores)
+2026-12-17 (Assignment status badges everywhere use `src/lib/assignmentStatus.ts`: Pending / Not confirmed / Confirmed / Reviewed / Published — `status: 'submitted'` alone no longer reads as "Submitted"; admin Dashboard progress now counts `standardization_scores`)

@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { IcaoSliders, DIMENSIONS, type DimScores } from './IcaoSliders'
 import { PreviousSetReview, PreviousSetReviewList, useViewableSets } from './PreviousSetReview'
+import { assignmentStatusLabel, assignmentStatusVariant } from '@/lib/assignmentStatus'
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -22,20 +23,6 @@ function levelColour(n: number) {
   if (n === 4) return 'text-blue-700 bg-blue-50 border-blue-300'
   if (n === 3) return 'text-amber-700 bg-amber-50 border-amber-300'
   return 'text-red-700 bg-red-50 border-red-300'
-}
-
-const STATUS_LABEL: Record<Assignment['status'], string> = {
-  pending:   'Pending',
-  submitted: 'Submitted',
-  reviewed:  'Reviewed',
-  published: 'Published',
-}
-
-const STATUS_VARIANT: Record<Assignment['status'], 'secondary' | 'default' | 'outline'> = {
-  pending:   'secondary',
-  submitted: 'default',
-  reviewed:  'outline',
-  published: 'outline',
 }
 
 // ── data fetching ──────────────────────────────────────────────────────────
@@ -92,7 +79,7 @@ function AssignmentList({
               <p className="font-medium">{a.sessionName}</p>
               <p className="text-sm text-muted-foreground mt-0.5">{a.testDocIds.length} tests assigned</p>
             </div>
-            <Badge variant={STATUS_VARIANT[a.status]}>{STATUS_LABEL[a.status]}</Badge>
+            <Badge variant={assignmentStatusVariant(a)}>{assignmentStatusLabel(a)}</Badge>
           </div>
         </button>
       ))}
@@ -512,7 +499,7 @@ export function ScoringPage() {
             {assignment.status === 'submitted' && ' · submitted'}
           </p>
         </div>
-        <Badge variant={STATUS_VARIANT[assignment.status]}>{STATUS_LABEL[assignment.status]}</Badge>
+        <Badge variant={assignmentStatusVariant(assignment)}>{assignmentStatusLabel(assignment)}</Badge>
       </div>
 
       {/* Save confirmation — persists across the navigation that often
