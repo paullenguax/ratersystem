@@ -5,7 +5,7 @@ import {
   LayoutDashboard, Users, FileAudio, CalendarDays,
   ClipboardList, SlidersHorizontal, Star, BarChart2,
   FileText, Award, Settings, LogOut, MessageSquare, FileCheck, Activity,
-  MonitorPlay, Gauge, Headphones, BookOpen, GraduationCap,
+  MonitorPlay, Gauge, Headphones, BookOpen, GraduationCap, Languages,
 } from 'lucide-react'
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup,
@@ -35,6 +35,7 @@ const ALL_NAV = [
   { label: 'Benchmark',       path: '/benchmark',       icon: Activity,       roles: ['admin'] },
   { label: 'Admin',        path: '/admin',        icon: Settings,            roles: ['admin'] },
   { label: 'Test Versions', path: '/test-versions', icon: MonitorPlay,       roles: ['admin'] },
+  { label: 'Accent Course', path: '/accent-course', icon: Languages,         roles: ['admin'] },
   { label: 'Sample Collection', path: '/sample-collection', icon: Headphones, roles: ['admin', 'senior_rater', 'trainee'] },
   { label: 'User Manual',   path: '/manual',      icon: BookOpen,            roles: ['admin', 'senior_rater', 'trainee', 'examiner'] },
 ] as const

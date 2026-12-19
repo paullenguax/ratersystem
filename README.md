@@ -38,6 +38,7 @@ Manages the full workflow of ICAO English rating: assigning tests to raters, ent
 | Certificates | ✓ | | | |
 | Official Forms | ✓ | | | |
 | Benchmark | ✓ | | | |
+| Accent Course (`/accent-course`: shows the Accent Course editor running on this computer at `localhost:5180`, or the private preview at `lenguax.com/accent-preview/`; no data here) | ✓ | | | |
 | Practice Sessions (trainers start them from Teach) | ✓ | | | |
 | Admin (incl. Canvas Sync/Enroll/Audit, Enrollment Log, Auto-assign, Cert Assets, Pronunciation) | ✓ | | | |
 
@@ -1618,4 +1619,4 @@ sidebar as "User Manual".
 
 ## Last updated
 
-2026-12-17 (Assignment status badges everywhere use `src/lib/assignmentStatus.ts`: Pending / Not confirmed / Confirmed / Reviewed / Published — `status: 'submitted'` alone no longer reads as "Submitted"; admin Dashboard progress now counts `standardization_scores`)
+2026-12-19 (Admin-only Accent Course page at `/accent-course`, embedding the separate Accent Course app's editor or its private preview)
