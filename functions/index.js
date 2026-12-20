@@ -1322,9 +1322,9 @@ exports.requestSelfAssignment = onCall(async (request) => {
   const inProgress = existingSnap.docs.find(d => d.data().status !== 'published' && !d.data().confirmedAt)
   if (inProgress) return { assignmentId: inProgress.id }
   if (!existingSnap.empty) {
-    // A finished set stays viewable (read-only) until it's published, and
-    // afterwards too if feedback was released on it — same rule as
-    // isReviewable() in src/features/scoring/PreviousSetReview.tsx. The
+    // A finished set stays viewable (read-only) until it's published, with
+    // or without feedback — same rule as isReviewable() in
+    // src/features/scoring/PreviousSetReview.tsx. The
     // client opens the most recent one instead of the "already submitted"
     // card.
     const ms = t => (t && typeof t.toMillis === 'function' ? t.toMillis() : 0)
@@ -1332,7 +1332,7 @@ exports.requestSelfAssignment = onCall(async (request) => {
       .filter(d => {
         const a = d.data()
         if ((a.category ?? 'rater_course') !== 'rater_course') return false
-        return Boolean(a.review) || (Boolean(a.confirmedAt) && a.status !== 'published')
+        return Boolean(a.confirmedAt) && a.status !== 'published'
       })
       .sort((x, y) => ms(y.data().confirmedAt) - ms(x.data().confirmedAt))
     return {
@@ -2063,8 +2063,15 @@ exports.getAssignmentTests = onCall(async (request) => {
   const aSnap = await db.collection('assignments').doc(assignmentId).get()
   if (!aSnap.exists) throw new HttpsError('not-found', 'Assignment not found')
   const a = aSnap.data()
-  if (a.raterId !== request.auth.uid && (await callerRole(db, request.auth.uid)) !== 'admin') {
+  const isAdmin = (await callerRole(db, request.auth.uid)) === 'admin'
+  if (a.raterId !== request.auth.uid && !isAdmin) {
     throw new HttpsError('permission-denied', 'Not your assignment')
+  }
+  // A published certification set is closed to its rater: exam recordings
+  // aren't kept available to compare notes on (isReviewable() in
+  // PreviousSetReview.tsx hides it in the app)
+  if (!isAdmin && (a.category ?? 'rater_course') === 'rater_course' && a.status === 'published') {
+    throw new HttpsError('permission-denied', 'This set has been published and can no longer be viewed')
   }
   const ids = a.testDocIds ?? []
   if (!ids.length) return { tests: [] }

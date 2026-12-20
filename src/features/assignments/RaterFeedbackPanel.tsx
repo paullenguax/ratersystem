@@ -98,7 +98,7 @@ export function RaterFeedbackPanel({
           <h2 className="font-semibold">Feedback for rater</h2>
           <p className="text-sm text-muted-foreground">
             {released
-              ? <>Released {releasedOn}. {assignment.raterName} can see these indicators on their {standardization ? 'Standardization' : 'My Assignments'} page.</>
+              ? <>Released {releasedOn}. {assignment.raterName} can see these indicators on their {standardization ? 'Standardization page.' : 'My Assignments page until the set is published.'}</>
               : <>Not released. Adjust the suggested indicators, then release. {assignment.raterName} sees only their own scores and the indicators — never the reference.</>}
           </p>
         </div>

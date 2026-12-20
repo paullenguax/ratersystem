@@ -17,11 +17,15 @@ import { FLAG_META, REVIEW_KEYS } from './reviewFlags'
 type Category = 'rater_course' | 'standardization'
 type AnyScore = Score | StandardizationScore
 
-// Viewable = submitted and not yet published, or feedback released on it.
-// requestSelfAssignment in functions/index.js applies the same rule when
-// /take-test finds the rater has already finished.
+// Certification sets: viewable from confirmation until published, feedback
+// or not. Once published they're gone for good, so raters can't keep exam
+// recordings and indicators to compare notes later. getAssignmentTests in
+// functions/index.js refuses their recordings too, and requestSelfAssignment
+// applies the same rule when /take-test finds the rater has already finished.
+// Standardization sets are never published: their feedback stays.
 export function isReviewable(a: Assignment, category: Category = 'rater_course') {
   if ((a.category ?? 'rater_course') !== category) return false
+  if (category === 'rater_course') return Boolean(a.confirmedAt) && a.status !== 'published'
   return Boolean(a.review) || (Boolean(a.confirmedAt) && a.status !== 'published')
 }
 
@@ -119,6 +123,7 @@ export function PreviousSetReview({ assignment, anonymise, onBack }: {
             : (assignment.review
               ? <>The indicators show where your scores were in line with the expected level and where they were harsher or more lenient. See your trainer's email for detailed comments.</>
               : <>We'll be in touch with your feedback.</>)}
+          {!standardization && <> This set stays here until your scores are published, then it's removed.</>}
         </p>
       </div>
 

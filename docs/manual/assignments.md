@@ -83,5 +83,11 @@ join the main pool that **Scores**, **Statistics** and future Rasch
 analyses count as established. It **can't be undone**, so do it after
 you've sent the feedback (**Reports**).
 
+Publishing also closes the set to the rater. Until then they can listen
+again to the recordings and see their scores and any released feedback.
+Afterwards it disappears from their page, so nobody keeps exam recordings or
+results to compare with others. Give raters time to look at their feedback
+before you publish.
+
 Standardization assignments have no publish step. Their scores
 count as soon as they're saved, so the button doesn't appear.
