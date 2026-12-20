@@ -87,7 +87,9 @@ Publishing also closes the set to the rater. Until then they can listen
 again to the recordings and see their scores and any released feedback.
 Afterwards it disappears from their page, so nobody keeps exam recordings or
 results to compare with others. Give raters time to look at their feedback
-before you publish.
+before you publish. Released feedback is moved somewhere only admins can
+see. It still shows, read-only, under **Feedback for rater** on the
+assignment.
 
 Standardization assignments have no publish step. Their scores
 count as soon as they're saved, so the button doesn't appear.

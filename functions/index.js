@@ -1484,6 +1484,29 @@ exports.notifySelfServeSubmission = onDocumentUpdated(
   }
 )
 
+// ── archivePublishedReview ────────────────────────────────────────────────────
+// A published certification set is closed to its rater (getAssignmentTests,
+// isReviewable() in PreviousSetReview.tsx), but they can still read their
+// own assignment doc. So its released feedback moves to an admin-only
+// archive, or the indicators could be kept to compare notes on. Covers every
+// way a set gets published (Publish button, assignment drawer).
+exports.archivePublishedReview = onDocumentWritten('assignments/{assignmentId}', async (event) => {
+  const after = event.data.after.exists ? event.data.after.data() : null
+  if (!after || after.status !== 'published' || !after.review) return
+  if ((after.category ?? 'rater_course') !== 'rater_course') return
+  const db = admin.firestore()
+  const batch = db.batch()
+  batch.set(db.collection('assignment_review_archive').doc(event.params.assignmentId), {
+    review: after.review,
+    raterId: after.raterId ?? null,
+    raterName: after.raterName ?? null,
+    sessionName: after.sessionName ?? null,
+    archivedAt: admin.firestore.FieldValue.serverTimestamp(),
+  })
+  batch.update(event.data.after.ref, { review: admin.firestore.FieldValue.delete() })
+  await batch.commit()
+})
+
 // ── notifyStandardizationSubmission ────────────────────────────────────────────
 // Same shape as notifySelfServeSubmission above, but for standardization
 // assignments (examiners don't have a `source: 'self_serve'` — every

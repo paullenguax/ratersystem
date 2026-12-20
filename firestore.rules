@@ -72,6 +72,14 @@ service cloud.firestore {
       );
     }
 
+    // ── assignment_review_archive ─────────────────────────────────────────────
+    // Feedback indicators of published certification sets, moved off the
+    // assignment (which its rater can read) by archivePublishedReview.
+
+    match /assignment_review_archive/{assignmentId} {
+      allow read, write: if isAdmin();
+    }
+
     // ── scores / standardization_scores ───────────────────────────────────────
     // Raters read only their own scores — they used to be able to read every
     // score, senior raters' included. They create and edit scores only for

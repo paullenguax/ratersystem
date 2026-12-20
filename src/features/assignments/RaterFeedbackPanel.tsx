@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { doc, updateDoc, deleteField, Timestamp } from 'firebase/firestore'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { doc, getDoc, updateDoc, deleteField, Timestamp } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { formatTestNumber } from '@/lib/testNumber'
-import type { Assignment, ReviewFlag, ReviewKey, Test } from '@/types'
+import type { Assignment, AssignmentReview, ReviewFlag, ReviewKey, Test } from '@/types'
 import { Button } from '@/components/ui/button'
 import { FLAG_META, FLAG_ORDER, REVIEW_KEYS } from '@/features/scoring/reviewFlags'
 import { type AnyScore, MIN_OTHER_SCORES, SOURCE_LABEL, SOURCE_MARK, buildReview, isStandardizationAssignment, suggestFeedback, valueOf } from './feedbackReference'
@@ -24,6 +24,15 @@ export function RaterFeedbackPanel({
   const [error, setError] = useState<string | null>(null)
 
   const standardization = isStandardizationAssignment(assignment)
+  // Published certification set: its rater can't see it any more, and the
+  // released feedback has moved to the admin-only archive (see
+  // archivePublishedReview in functions/index.js). Read-only from here.
+  const closed = !standardization && assignment.status === 'published'
+  const { data: archived } = useQuery({
+    queryKey: ['assignment-review-archive', assignment.id],
+    queryFn: async () => (await getDoc(doc(db, 'assignment_review_archive', assignment.id))).data()?.review as AssignmentReview | undefined ?? null,
+    enabled: closed,
+  })
   const { references, suggested } = useMemo(
     () => suggestFeedback(assignment, tests, raterScoreMap, allTestScores, seniorIds),
     [assignment, tests, raterScoreMap, allTestScores, seniorIds],
@@ -34,8 +43,8 @@ export function RaterFeedbackPanel({
   const [touched, setTouched] = useState(false)
   useEffect(() => {
     if (touched) return
-    setDraft(assignment.review?.flags ?? suggested)
-  }, [assignment.review, suggested, touched])
+    setDraft((closed ? archived?.flags : assignment.review?.flags) ?? suggested)
+  }, [assignment.review, archived, closed, suggested, touched])
 
   function setFlag(testId: string, key: ReviewKey, value: ReviewFlag | '') {
     setTouched(true)
@@ -88,7 +97,7 @@ export function RaterFeedbackPanel({
   const scoredTests = tests.filter(t => raterScoreMap.has(t.id))
   if (!scoredTests.length) return null
 
-  const released = assignment.review
+  const released = closed ? archived : assignment.review
   const releasedOn = released?.releasedAt?.toDate().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 
   return (
@@ -97,18 +106,22 @@ export function RaterFeedbackPanel({
         <div>
           <h2 className="font-semibold">Feedback for rater</h2>
           <p className="text-sm text-muted-foreground">
-            {released
+            {closed
+              ? (released
+                ? <>Released {releasedOn}. The set is published, so {assignment.raterName} can no longer see it.</>
+                : <>The set is published, so feedback can no longer be released. {assignment.raterName} can't see this set any more.</>)
+              : released
               ? <>Released {releasedOn}. {assignment.raterName} can see these indicators on their {standardization ? 'Standardization page.' : 'My Assignments page until the set is published.'}</>
               : <>Not released. Adjust the suggested indicators, then release. {assignment.raterName} sees only their own scores and the indicators — never the reference.</>}
           </p>
         </div>
-        <div className="flex gap-2">
+        {!closed && <div className="flex gap-2">
           <Button variant="ghost" size="sm" onClick={resetToSuggested} disabled={saving}>Reset to suggested</Button>
           {released && <Button variant="outline" size="sm" onClick={withdraw} disabled={saving}>Withdraw</Button>}
           <Button size="sm" onClick={release} disabled={saving}>
             {saving ? 'Saving…' : released ? 'Update released feedback' : 'Release to rater'}
           </Button>
-        </div>
+        </div>}
       </div>
       {touched && released && (
         <p className="text-xs text-amber-800">You have unreleased changes.</p>

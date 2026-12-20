@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { collection, getDocs, query, where, writeBatch, doc, updateDoc } from 'firebase/firestore'
 import {
@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge'
 import { CategoryBadge } from '@/components/CategoryBadge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { archiveReview, needsArchiving } from '@/lib/reviewArchive'
 import { assignmentStatusLabel, assignmentStatusOrder, assignmentStatusVariant } from '@/lib/assignmentStatus'
 
 async function fetchAssignments(): Promise<Assignment[]> {
@@ -69,6 +70,17 @@ export function AssignmentsPage() {
     }
   }
 
+  // Sets published before feedback was archived on publishing still carry it
+  // where their rater can read it: move it now. Admins only (the rules).
+  const toArchive = role === 'admin' ? assignments.filter(needsArchiving).map(a => a.id).join() : ''
+  useEffect(() => {
+    if (!toArchive) return
+    const ids = new Set(toArchive.split(','))
+    Promise.all(assignments.filter(a => ids.has(a.id)).map(archiveReview))
+      .then(() => queryClient.invalidateQueries({ queryKey: ['assignments'] }))
+      .catch(err => console.error('AssignmentsPage: could not archive published feedback', err))
+  }, [toArchive]) // eslint-disable-line react-hooks/exhaustive-deps
+
   async function publishAssignment(a: Assignment) {
     if (!window.confirm(`Publish ${a.raterName}'s scores from "${a.sessionName}"?\n\nThis will add all their scores to the main pool. This cannot be undone.`)) return
     setPublishing(a.id)
@@ -80,6 +92,8 @@ export function AssignmentsPage() {
         await batch.commit()
       }
       await updateDoc(doc(db, 'assignments', a.id), { status: 'published' })
+      // Straight away, rather than waiting for the server trigger
+      if (a.review) await archiveReview({ ...a, status: 'published' })
       queryClient.invalidateQueries({ queryKey: ['assignments'] })
       queryClient.invalidateQueries({ queryKey: ['scores'] })
     } finally {
