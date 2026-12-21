@@ -63,7 +63,10 @@ export function DashboardPage() {
   })
 
   const { data: myData } = useQuery({
-    queryKey: ['my-assignments', user?.uid],
+    // Not ScoringPage's exact key: that query caches a plain array, this one
+    // an object, and sharing the key crashed Scoring when opened from here.
+    // Still under the same prefix so ScoringPage's invalidations refresh it.
+    queryKey: ['my-assignments', user?.uid, 'dashboard'],
     queryFn: () => fetchMyData(user!.uid),
     enabled: !!user?.uid && role !== 'admin',
   })

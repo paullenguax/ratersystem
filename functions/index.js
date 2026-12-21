@@ -204,13 +204,13 @@ async function resolveActiveRaterSection(email, apiToken, { uid } = {}) {
     return 0
   })
 
+  // A section with a set in progress wins, then the newest with no set yet,
+  // then the newest overall (all finished: shows the finished set)
   let pick = options[0]
   if (uid && options.length > 1) {
-    const unfinished = []
-    for (const o of options) {
-      if (!(await hasFinishedSelfServeSet(db, uid, o.section.id))) unfinished.push(o)
-    }
-    if (unfinished.length > 0) pick = unfinished[0]
+    const states = []
+    for (const o of options) states.push(await selfServeSectionState(db, uid, o.section.id))
+    pick = options[states.indexOf('open')] ?? options[states.indexOf('none')] ?? options[0]
   }
   return { canvasUser, course: pick.course, section: pick.section }
 }
@@ -218,14 +218,21 @@ async function resolveActiveRaterSection(email, apiToken, { uid } = {}) {
 // True if the rater has a confirmed or published assignment in the session
 // tied to this Canvas section — the same test requestSelfAssignment uses to
 // say "already submitted".
-async function hasFinishedSelfServeSet(db, uid, sectionId) {
+// 'open': a set in progress (incl. a resit an admin issued after a finished
+// set); 'finished': only finished sets; 'none': no set in this section.
+// A section with a resit used to count as finished just because the first
+// set was, so the rater was sent to another enrolled course and handed an
+// unrelated new set there instead of the resit.
+async function selfServeSectionState(db, uid, sectionId) {
   const sessionsSnap = await db.collection('sessions').where('canvasSectionId', '==', sectionId).limit(1).get()
-  if (sessionsSnap.empty) return false
+  if (sessionsSnap.empty) return 'none'
   const existing = await db.collection('assignments')
     .where('raterId', '==', uid)
     .where('sessionId', '==', sessionsSnap.docs[0].id)
     .get()
-  return existing.docs.some(d => d.data().status === 'published' || d.data().confirmedAt)
+  const docs = existing.docs.map(d => d.data())
+  if (docs.some(a => a.status !== 'published' && !a.confirmedAt)) return 'open'
+  return docs.length ? 'finished' : 'none'
 }
 
 // ── existing: canvasAuth ──────────────────────────────────────────────────────
