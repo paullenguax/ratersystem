@@ -9,6 +9,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '@/lib/firebase'
+import { startActAs } from '@/lib/actAs'
 import type { Person } from '@/types'
 import { CoursesAttendedSection } from '@/features/courses/CourseExposure'
 import { Button } from '@/components/ui/button'
@@ -49,6 +50,8 @@ export function PersonDrawer({ open, onClose, person }: Props) {
   const [linkDone, setLinkDone] = useState(false)
   const [sendingLink, setSendingLink] = useState(false)
   const [linkResult, setLinkResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [actAsBusy, setActAsBusy] = useState(false)
+  const [actAsError, setActAsError] = useState('')
 
   const { register, handleSubmit, control, reset, setError, watch, formState: { errors, isSubmitting, isDirty } } =
     useForm<FormData>({
@@ -69,6 +72,7 @@ export function PersonDrawer({ open, onClose, person }: Props) {
       setLinkError('')
       setLinkDone(false)
       setLinkResult(null)
+      setActAsError('')
     }
   }, [open, person, reset])
 
@@ -87,6 +91,19 @@ export function PersonDrawer({ open, onClose, person }: Props) {
       setLinkResult({ ok: false, text: e instanceof Error ? e.message : 'Could not send the link' })
     } finally {
       setSendingLink(false)
+    }
+  }
+
+  async function viewAs() {
+    if (!person) return
+    setActAsBusy(true)
+    setActAsError('')
+    try {
+      await startActAs(person.id)
+    } catch (e) {
+      setActAsError(e instanceof Error ? e.message : 'Could not open their view')
+    } finally {
+      setActAsBusy(false)
     }
   }
 
@@ -307,6 +324,20 @@ export function PersonDrawer({ open, onClose, person }: Props) {
             <Button type="submit" disabled={isSubmitting}>{isSubmitting ? 'Saving…' : 'Save'}</Button>
           </SheetFooter>
         </form>
+
+        {/* View as — opens the app as this person sees it, in its own tab */}
+        {isEdit && person.role !== 'admin' && (
+          <div className="border-t pt-5 mt-2 space-y-1">
+            <p className="text-sm font-medium">See what they see</p>
+            <Button type="button" variant="outline" size="sm" disabled={actAsBusy} onClick={viewAs}>
+              {actAsBusy ? 'Opening…' : `View as ${person.name.split(' ')[0] || 'them'}`}
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Opens a new tab signed in as them, look only: nothing can be saved there. Your own tabs stay signed in as you. Each use is logged.
+            </p>
+            {actAsError && <p className="text-xs text-destructive">{actAsError}</p>}
+          </div>
+        )}
 
         {/* Link Firebase account — edit mode only */}
         {isEdit && (

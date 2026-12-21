@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import logo from '@/assets/lenguax-logo.png'
 import { signOut } from 'firebase/auth'
@@ -5,7 +6,7 @@ import {
   LayoutDashboard, Users, FileAudio, CalendarDays,
   ClipboardList, SlidersHorizontal, Star, BarChart2,
   FileText, Award, Settings, LogOut, MessageSquare, FileCheck, Activity,
-  MonitorPlay, Gauge, Headphones, BookOpen, GraduationCap, Languages,
+  MonitorPlay, Gauge, Headphones, BookOpen, GraduationCap, Languages, Eye,
 } from 'lucide-react'
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup,
@@ -15,6 +16,8 @@ import {
 } from '@/components/ui/sidebar'
 import { auth } from '@/lib/firebase'
 import { useAuth } from '@/context/AuthContext'
+import { stopActAs } from '@/lib/actAs'
+import { Button } from '@/components/ui/button'
 
 const ALL_NAV = [
   { label: 'Dashboard',   path: '/',            icon: LayoutDashboard,    roles: ['admin', 'senior_rater', 'trainee', 'examiner'] },
@@ -41,7 +44,7 @@ const ALL_NAV = [
 ] as const
 
 export function AppShell() {
-  const { user, role, canStandardize, isTrainer } = useAuth()
+  const { user, role, canStandardize, isTrainer, actingAsBy, name } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -57,7 +60,16 @@ export function AppShell() {
     return path === '/' ? location.pathname === '/' : location.pathname.startsWith(path)
   }
 
+  // Tell an act-as tab apart from the admin's own tabs in the tab strip
+  useEffect(() => {
+    if (!actingAsBy) return
+    const prev = document.title
+    document.title = `Viewing as ${name || user?.email || 'user'} — ${prev}`
+    return () => { document.title = prev }
+  }, [actingAsBy, name, user])
+
   async function handleSignOut() {
+    if (actingAsBy) return stopActAs()
     await signOut(auth)
     navigate('/login')
   }
@@ -121,6 +133,17 @@ export function AppShell() {
         </Sidebar>
 
         <div className="flex flex-col flex-1 overflow-hidden">
+          {actingAsBy && (
+            <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 bg-amber-100 text-amber-950 border-b border-amber-300 text-sm shrink-0">
+              <Eye className="size-4 shrink-0" aria-hidden />
+              <span>
+                <strong>Viewing as {name || user?.email}</strong> ({role?.replace('_', ' ')}). Look only: nothing can be saved in this tab.
+              </span>
+              <Button size="sm" variant="outline" className="ml-auto bg-white" onClick={() => stopActAs()}>
+                Stop viewing
+              </Button>
+            </div>
+          )}
           <header className="flex items-center h-12 px-4 border-b shrink-0">
             <SidebarTrigger />
           </header>

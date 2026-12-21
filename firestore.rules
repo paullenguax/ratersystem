@@ -10,6 +10,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // An admin "acting as" someone (the actAsUser function) signs in with a
+    // token carrying impersonatedBy. That session is look-only: every write
+    // rule below starts with notActingAs(), so it can never save anything as
+    // the person whose view it is showing.
+    function notActingAs() {
+      return request.auth == null || !('impersonatedBy' in request.auth.token);
+    }
+
     function isAdmin() {
       return isSignedIn() &&
         get(/databases/$(database)/documents/people/$(request.auth.uid)).data.role == 'admin';
@@ -33,21 +41,22 @@ service cloud.firestore {
 
     match /people/{personId} {
       allow read: if isAdmin() || isTrainer() || isSelf(personId);
-      allow write: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── config ────────────────────────────────────────────────────────────────
     // Admin read/write only. Contains Canvas API token — do not expose to non-admins.
 
     match /config/{docId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── sessions ──────────────────────────────────────────────────────────────
 
     match /sessions/{sessionId} {
       allow read: if isSignedIn();
-      allow write: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── assignments ───────────────────────────────────────────────────────────
@@ -64,12 +73,12 @@ service cloud.firestore {
     match /assignments/{assignmentId} {
       allow read: if isAdmin() ||
         (isSignedIn() && resource.data.raterId == request.auth.uid);
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin() || (
+      allow create, delete: if notActingAs() && (isAdmin());
+      allow update: if notActingAs() && (isAdmin() || (
         isOpenOwnAssignment(resource.data) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'confirmedAt']) &&
         request.resource.data.status in ['pending', 'submitted']
-      );
+      ));
     }
 
     // ── assignment_review_archive ─────────────────────────────────────────────
@@ -77,7 +86,8 @@ service cloud.firestore {
     // assignment (which its rater can read) by archivePublishedReview.
 
     match /assignment_review_archive/{assignmentId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── scores / standardization_scores ───────────────────────────────────────
@@ -107,21 +117,21 @@ service cloud.firestore {
     match /scores/{scoreId} {
       allow read: if isAdmin() ||
         (isSignedIn() && resource.data.raterId == request.auth.uid);
-      allow create: if isAdmin() || (isOwnNewScore() && request.resource.data.published == false);
-      allow update: if isAdmin() || (
+      allow create: if notActingAs() && (isAdmin() || (isOwnNewScore() && request.resource.data.published == false));
+      allow update: if notActingAs() && (isAdmin() || (
         resource.data.get('published', false) == false &&
         isOwnScoreEdit(['pronunciation', 'structure', 'vocabulary', 'fluency', 'comprehension', 'interactions', 'overallLevel'])
-      );
-      allow delete: if isAdmin();
+      ));
+      allow delete: if notActingAs() && (isAdmin());
     }
 
     match /standardization_scores/{scoreId} {
       allow read: if isAdmin() ||
         (isSignedIn() && resource.data.raterId == request.auth.uid);
-      allow create: if isAdmin() || isOwnNewScore();
-      allow update: if isAdmin() ||
-        isOwnScoreEdit(['pronunciation', 'structure', 'vocabulary', 'fluency', 'comprehension', 'interactions', 'overallLevel', 'comments']);
-      allow delete: if isAdmin();
+      allow create: if notActingAs() && (isAdmin() || isOwnNewScore());
+      allow update: if notActingAs() && (isAdmin() ||
+        isOwnScoreEdit(['pronunciation', 'structure', 'vocabulary', 'fluency', 'comprehension', 'interactions', 'overallLevel', 'comments']));
+      allow delete: if notActingAs() && (isAdmin());
     }
 
     // ── test_bank ─────────────────────────────────────────────────────────────
@@ -132,26 +142,28 @@ service cloud.firestore {
 
     match /test_bank/{testId} {
       allow read: if isTrainer();
-      allow write: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
       // Trainers can edit a recording's teaching notes from the Teach view,
       // and nothing else on it.
-      allow update: if isTrainer() &&
+      allow update: if notActingAs() && (isTrainer() &&
         request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['teachingNotes', 'teachingNotesUpdatedBy', 'teachingNotesUpdatedAt']);
+          .hasOnly(['teachingNotes', 'teachingNotesUpdatedBy', 'teachingNotesUpdatedAt']));
     }
 
     // ── courses ───────────────────────────────────────────────────────────────
     // Rater/refresher course runs: attendees + the audio played. Trainer-only.
 
     match /courses/{courseId} {
-      allow read, write: if isTrainer();
+      allow read: if isTrainer();
+      allow write: if notActingAs() && (isTrainer());
     }
 
     // ── course_materials ──────────────────────────────────────────────────────
     // Teacher notes/handouts (files live in Storage course-materials/). Trainer-only.
 
     match /course_materials/{materialId} {
-      allow read, write: if isTrainer();
+      allow read: if isTrainer();
+      allow write: if notActingAs() && (isTrainer());
     }
 
     // ── certificates ─────────────────────────────────────────────────────────
@@ -161,7 +173,7 @@ service cloud.firestore {
 
     match /certificates/{certId} {
       allow read: if isAdmin();
-      allow write: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── cert_config ───────────────────────────────────────────────────────────
@@ -169,19 +181,21 @@ service cloud.firestore {
 
     match /cert_config/{docId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── official_forms ────────────────────────────────────────────────────────
 
     match /official_forms/{formId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── rasch_runs ────────────────────────────────────────────────────────────
 
     match /rasch_runs/{runId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── benchmark_items / benchmark_results ───────────────────────────────────
@@ -190,11 +204,13 @@ service cloud.firestore {
     // included) and public write; locked to admin.
 
     match /benchmark_items/{itemId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     match /benchmark_results/{resultId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── practice_sessions ─────────────────────────────────────────────────────
@@ -203,9 +219,9 @@ service cloud.firestore {
 
     match /practice_sessions/{sessionId} {
       allow read: if true;
-      allow create: if isAdmin() || (isTrainer() && request.resource.data.trainerId == request.auth.uid);
-      allow update: if isTrainer();
-      allow delete: if isAdmin();
+      allow create: if notActingAs() && (isAdmin() || (isTrainer() && request.resource.data.trainerId == request.auth.uid));
+      allow update: if notActingAs() && (isTrainer());
+      allow delete: if notActingAs() && (isAdmin());
     }
 
     // ── practice_scores ───────────────────────────────────────────────────────
@@ -219,13 +235,13 @@ service cloud.firestore {
     // write of any field, deletes included.
     match /practice_scores/{scoreId} {
       allow read: if isTrainer() || (isSignedIn() && resource.data.raterId == request.auth.uid);
-      allow create: if true;
-      allow update: if isAdmin() ||
+      allow create: if notActingAs() && (true);
+      allow update: if notActingAs() && (isAdmin() ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'pronunciation', 'structure', 'vocabulary', 'fluency', 'comprehension',
           'interactions', 'overallLevel', 'submittedAt'
-        ]);
-      allow delete: if isTrainer();
+        ]));
+      allow delete: if notActingAs() && (isTrainer());
     }
 
     // ── storyline_tests ───────────────────────────────────────────────────────
@@ -235,25 +251,29 @@ service cloud.firestore {
     // directly (it only uses public Storage download-token URLs).
 
     match /storyline_tests/{testId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── storyline_versions ────────────────────────────────────────────────────
 
     match /storyline_versions/{versionId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── storyline_template ────────────────────────────────────────────────────
     // Single shared, global examiner script template (one doc, id "current").
 
     match /storyline_template/{docId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
 
       // Point-in-time snapshots written on every Save (see
       // StorylineTemplateEditorPage / TemplateHistoryPanel).
       match /history/{snapshotId} {
-        allow read, write: if isAdmin();
+        allow read: if isAdmin();
+        allow write: if notActingAs() && (isAdmin());
       }
     }
 
@@ -261,7 +281,8 @@ service cloud.firestore {
     // Pooled Part content, not scoped to a Test — shared across role types.
 
     match /storyline_parts/{partId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── storyline_themes / storyline_theme_rules ─────────────────────────────
@@ -272,11 +293,13 @@ service cloud.firestore {
     // read/write on that page with no visible error.
 
     match /storyline_themes/{themeId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     match /storyline_theme_rules/{ruleId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── storyline_events ──────────────────────────────────────────────────────
@@ -297,13 +320,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ── actAsLog ─────────────────────────────────────────────────────────────
+    // One entry each time an admin starts acting as someone. Written only by
+    // the actAsUser function (Admin SDK bypasses rules).
+
+    match /actAsLog/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     // ── certificateShareLinkLog ─────────────────────────────────────────────
     // Audit trail of anonymous SharePoint share links issued for certificates
     // (candidate, cert number, link, expiry, issuer). Written client-side from
     // the admin-only Certificates and Reports pages.
 
     match /certificateShareLinkLog/{logId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── pronunciation_config ──────────────────────────────────────────────────
@@ -313,7 +346,7 @@ service cloud.firestore {
 
     match /pronunciation_config/{docId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
   }

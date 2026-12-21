@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app'
-import { getAuth } from 'firebase/auth'
+import { getAuth, initializeAuth, browserSessionPersistence } from 'firebase/auth'
 import { initializeFirestore } from 'firebase/firestore'
 import { getStorage } from 'firebase/storage'
 import { getFunctions } from 'firebase/functions'
@@ -14,7 +14,19 @@ const firebaseConfig = {
 }
 
 const app = initializeApp(firebaseConfig)
-export const auth = getAuth(app)
+// "Act as" tab (ActAsPage / actAsUser function): an admin viewing the app as
+// someone else, in its own browser tab. That tab keeps its sign-in in
+// sessionStorage only, which belongs to the one tab — the normal sign-in is
+// shared by every tab of the site, so signing in as the other person there
+// would sign the admin out of their own tabs too. Decided once, at load:
+// /act-as starts it, and the sessionStorage flag keeps it across reloads
+// of that tab.
+export const ACT_AS_FLAG = 'ratersystem.actAs'
+export const isActAsTab =
+  window.location.pathname.endsWith('/act-as') || sessionStorage.getItem(ACT_AS_FLAG) === '1'
+export const auth = isActAsTab
+  ? initializeAuth(app, { persistence: browserSessionPersistence })
+  : getAuth(app)
 // initializeFirestore (not the plain getFirestore) so we can pass
 // ignoreUndefinedProperties: true — editor components across the app
 // follow a `set(field, value || undefined)` convention to mean "omit this

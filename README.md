@@ -67,6 +67,7 @@ Role is determined by the `people` Firestore collection — the doc ID **must** 
 | `canvasEnrollmentLog` | Unified log of Canvas enrollments from both WooCommerce (`CanvasCohortEnrollment` WP plugin) and the manual `/admin/canvas-enroll` wizard |
 | `course_materials` | Trainer-only course notes/handouts: uploaded files (Storage `course-materials/`) or in-app markdown; shared per course type or per run |
 | `courses` | Rater/refresher course runs: attendees (from Canvas sections or by hand) + the audio played; attending = heard it. Trainer-only. See "Training pool and Courses" |
+| `actAsLog` | One entry each time an admin uses "View as" (admin, person, time). Written only by `actAsUser` — see "View as" below |
 | `practice_sessions` / `practice_scores` | Ad-hoc live-course practice player (`/practice`), joined via a 6-character code; login is now optional (Canvas SSO) — see "Practice Sessions" below |
 | `storyline_tests` / `storyline_versions` / `storyline_parts` / `storyline_template` / `storyline_events` | Test Versions (Storyline Replacement) authoring + the exported player's full telemetry stream — see "Storyline Replacement" section below |
 
@@ -166,6 +167,7 @@ Certificates issued before this migration (2026-09) have `sharePointUrl`/`shareL
 | `mintBenchmarkAdminToken` | Bridges an admin's identity into the separate `lenguax-benchmark-32392` Firebase project. Checks `people/{uid}.role === 'admin'`, then mints a custom token with an `admin: true` claim via a second `admin.app()` credentialed with the `BENCHMARK_SERVICE_ACCOUNT_KEY` secret — that claim is what the benchmark project's Firestore rules use to distinguish an admin from a training centre's scoped login (see Benchmark Check's README) |
 | `createBenchmarkCentreAccount` / `deleteBenchmarkCentreAccount` | Backs the Benchmark page's Centres tab — creates/removes a centre's Firebase Auth user and matching `centre_accounts/{uid}` doc together in the benchmark project. Rejects a `centreId` already in use by a different account |
 | `invitePerson` | Backs the People page's "Invite" action — creates a Firebase Auth user + matching `people/{uid}` doc (any role) in one step, then emails a password-reset link via Resend (`RESEND_API_KEY`) so the person can set their own password. Rejects a duplicate email. Email-send failure is logged but non-fatal — the account/doc are already valid at that point |
+| `actAsUser` | Backs "View as" in the person drawer (admin). Refuses admins and people with no login, logs to `actAsLog`, and returns a custom token for the person with an `impersonatedBy` claim — see "View as (act as a user)" below |
 | `reportStorylineEvent` | HTTP endpoint, no auth (called directly by the exported Storyline player, which has no Firebase SDK/session at all — see Storyline Replacement section). Accepts a telemetry batch (`{events:[…]}`) or the legacy `{type,…}` shape; writes every event to `storyline_events`, then emails per `STORYLINE_EMAIL_RULES` → `config/storyline.notificationEmail` (ops) / `.complianceEmail`, via Resend |
 
 Every fire-and-forget notification email above (`invitePerson`, `notifySelfServeSubmission`, `notifyStandardizationSubmission`, `reportStorylineEvent`) goes through a shared `sendResendEmail()` helper that checks the response status and `console.error`s on failure — a bare `fetch().catch()` only catches network errors, not a bad HTTP status, so a revoked/invalid `RESEND_API_KEY` previously failed completely silently across all of them (discovered 2026-09-05 when `resendEnrollmentEmail`, which does throw, was the first to surface it). Check function logs if emails stop arriving — nothing will look broken in the UI otherwise.
@@ -1617,6 +1619,16 @@ sidebar as "User Manual".
 - Recordings: raters get 12-hour signed URLs from `getAssignmentTests` (`shortLivedUrl`); if signing fails (service account lacks Service Account Token Creator on itself) or the file is in the old `raterscores` bucket, the stored URL is returned so playback never breaks. Storage `tests/` SDK reads are admin/trainer only. Admin → Recording links runs `reissueRecordingTokens` (dry run, then real) to replace every recording's download token, one token per file, rewriting `recordingUrl`; old links stop working. Practice sessions no longer store a public `audioUrl` copy; the trainer's player reads the linked test.
 - Rules are tested against the emulator with `@firebase/rules-unit-testing` (ad hoc; not yet a committed suite).
 
+## View as (act as a user) (2026-12-21)
+
+Like Canvas's "Act as": People → open a person → **View as {name}** opens a new tab showing the app exactly as they see it, with Firestore/Storage rules applied as them. Not offered for admins or for people with no login yet.
+
+- `startActAs` (`src/lib/actAs.ts`) opens the tab, calls `actAsUser`, and passes the token in the URL hash to `/act-as` (`ActAsPage.tsx`), which wipes it from the address bar and signs in.
+- **Per-tab sign-in:** `lib/firebase.ts` gives a tab whose path is `/act-as`, or whose sessionStorage has `ratersystem.actAs`, an auth instance with `browserSessionPersistence`. The normal sign-in (IndexedDB) is shared by every tab of the site, so signing in as someone there would sign the admin out everywhere. Stopping (banner button or Sign out) signs out of that tab only and closes it.
+- **Look only:** every Firestore and Storage write rule starts with `notActingAs()`, which refuses a token carrying `impersonatedBy`; `assertAdmin`, `assertTrainer` and `requestSelfAssignment` refuse it too. A save attempted in the tab fails with permission-denied. Any new write rule or data-changing function must keep this guard.
+- `AuthContext.actingAsBy` drives an amber banner in `AppShell` and a "Viewing as …" tab title.
+- `actAsLog`: one entry per use (admin, person, role, time); admin read, server write only.
+
 ## Last updated
 
-2026-12-20 (Published certification sets are no longer viewable by their rater, feedback included)
+2026-12-21 (View as: admins can open a look-only tab showing the app as any non-admin user)

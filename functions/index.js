@@ -30,8 +30,17 @@ async function getCanvasToken() {
   return token
 }
 
+// A session started by actAsUser is look-only: it must never be able to
+// change anything, through rules or through a function.
+function assertNotActingAs(request) {
+  if (request.auth?.token?.impersonatedBy) {
+    throw new HttpsError('permission-denied', 'You are viewing as someone else, so nothing can be changed here. Close this tab to go back to your own account.')
+  }
+}
+
 async function assertAdmin(request) {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Must be logged in')
+  assertNotActingAs(request)
   const db = admin.firestore()
   const snap = await db.collection('people').doc(request.auth.uid).get()
   if (!snap.exists || snap.data().role !== 'admin') {
@@ -42,6 +51,7 @@ async function assertAdmin(request) {
 // Admins, or anyone with people.isTrainer (runs rater/refresher courses).
 async function assertTrainer(request) {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Must be logged in')
+  assertNotActingAs(request)
   const snap = await admin.firestore().collection('people').doc(request.auth.uid).get()
   const p = snap.exists ? snap.data() : null
   if (!p || (p.role !== 'admin' && p.isTrainer !== true)) {
@@ -594,6 +604,52 @@ exports.sendSignInLink = onCall({ secrets: [RESEND_API_KEY] }, async (request) =
   })
   if (!sent) throw new HttpsError('internal', 'The email could not be sent. They can use "Forgot password?" on the login page with ' + email)
   return { created, movedFrom, email }
+})
+
+// ── actAsUser ────────────────────────────────────────────────────────────────
+// "Act as" (like Canvas's masquerade): lets an admin see the app exactly as one
+// person sees it. Returns a sign-in token for that person carrying an
+// impersonatedBy claim; the client signs in with it in a separate tab whose
+// sign-in lives only in that tab (see lib/firebase.ts), so the admin's own
+// session is untouched. Every Firestore/Storage write rule and every function
+// that changes data refuses a token with that claim, so the session can look
+// but not change anything. Each use is recorded in actAsLog.
+exports.actAsUser = onCall(async (request) => {
+  await assertAdmin(request)
+  const { personId } = request.data || {}
+  if (!personId) throw new HttpsError('invalid-argument', 'personId is required')
+  if (personId === request.auth.uid) throw new HttpsError('invalid-argument', 'That is you')
+
+  const db = admin.firestore()
+  const snap = await db.doc(`people/${personId}`).get()
+  if (!snap.exists) throw new HttpsError('not-found', 'No such person')
+  const person = snap.data()
+  if (person.role === 'admin') {
+    throw new HttpsError('failed-precondition', 'Admins see everything already, so there is nothing to view as another admin.')
+  }
+  // Signing in with a token for a uid that has no login would quietly create
+  // one, with no email — which would then confuse sendSignInLink/canvasAuth.
+  const user = await admin.auth().getUser(personId).catch(() => null)
+  if (!user) {
+    throw new HttpsError('failed-precondition', `${person.name || 'This person'} has no login yet, so there is nothing to view as them. They get one when they first sign in, or from "Email a sign-in link".`)
+  }
+
+  const adminSnap = await db.doc(`people/${request.auth.uid}`).get()
+  const adminName = adminSnap.data()?.name || request.auth.token.email || request.auth.uid
+  await db.collection('actAsLog').add({
+    adminId: request.auth.uid,
+    adminName,
+    personId,
+    personName: person.name || null,
+    personRole: person.role || null,
+    at: admin.firestore.FieldValue.serverTimestamp(),
+  })
+
+  const token = await admin.auth().createCustomToken(personId, {
+    impersonatedBy: request.auth.uid,
+    impersonatedByName: adminName,
+  })
+  return { token, name: person.name || null }
 })
 
 // Admin only (Canvas Sync, Canvas Audit). Had no auth check at all until
@@ -1274,6 +1330,7 @@ function pickSelfServeTests({ pool, seenTestIds, raterCountByTest, cohortFreq })
 
 exports.requestSelfAssignment = onCall(async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Must be logged in')
+  assertNotActingAs(request)
   const db = admin.firestore()
   const uid = request.auth.uid
 

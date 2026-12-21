@@ -9,6 +9,14 @@ service firebase.storage {
       return request.auth != null;
     }
 
+    // An admin "acting as" someone (the actAsUser function) signs in with a
+    // token carrying impersonatedBy. That session is look-only: every write
+    // rule below starts with notActingAs(), so it can never save anything as
+    // the person whose view it is showing.
+    function notActingAs() {
+      return request.auth == null || !('impersonatedBy' in request.auth.token);
+    }
+
     // Checks the `admin` custom claim (kept in sync with people/{uid}.role by
     // the syncAdminClaim Cloud Function) rather than a cross-service
     // Firestore read — that pattern was found to silently fail in this
@@ -27,7 +35,7 @@ service firebase.storage {
 
     match /tests/{fileName} {
       allow read: if isAdmin() || (isSignedIn() && request.auth.token.trainer == true);
-      allow write: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── phoneme-audio ────────────────────────────────────────────────────────
@@ -37,7 +45,7 @@ service firebase.storage {
 
     match /phoneme-audio/{fileName} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── cert-templates ───────────────────────────────────────────────────────
@@ -46,14 +54,16 @@ service firebase.storage {
     // SDK read admin-only since there's no legitimate non-admin SDK caller.
 
     match /cert-templates/{fileName} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── cert-psd ─────────────────────────────────────────────────────────────
     // Admin-only source PSDs, used only by CertAssetsPage.tsx.
 
     match /cert-psd/{certType}/{fileName} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── storylines ───────────────────────────────────────────────────────────
@@ -64,7 +74,8 @@ service firebase.storage {
     // confidential, unlike test-bank recordings.
 
     match /storylines/versions/{testId}/{versionId}/{fileName} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── storylines/parts ─────────────────────────────────────────────────────
@@ -72,7 +83,8 @@ service firebase.storage {
     // to a testId — Parts are shared across role types.
 
     match /storylines/parts/{partId}/{fileName} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── storylines/shared-media ──────────────────────────────────────────────
@@ -82,7 +94,8 @@ service firebase.storage {
     // never take a shared asset out from under everything else that uses it.
 
     match /storylines/shared-media/{fileName} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
     }
 
     // ── course-materials ─────────────────────────────────────────────────────
@@ -90,7 +103,8 @@ service firebase.storage {
     // `trainer` claim is set by syncAdminClaim for admins and people.isTrainer.
 
     match /course-materials/{materialId}/{fileName} {
-      allow read, write: if isAdmin() || (isSignedIn() && request.auth.token.trainer == true);
+      allow read: if isAdmin() || (isSignedIn() && request.auth.token.trainer == true);
+      allow write: if notActingAs() && (isAdmin() || (isSignedIn() && request.auth.token.trainer == true));
     }
 
     // ── default deny ─────────────────────────────────────────────────────────

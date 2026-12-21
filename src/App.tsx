@@ -8,6 +8,7 @@ import { AppShell } from '@/components/AppShell'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { TakeTestPage } from '@/features/auth/TakeTestPage'
 import { CanvasCallbackPage } from '@/features/auth/CanvasCallbackPage'
+import { ActAsPage } from '@/features/auth/ActAsPage'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { PeoplePage } from '@/features/people/PeoplePage'
 import { TestBankPage } from '@/features/testBank/TestBankPage'
@@ -78,6 +79,7 @@ export default function App() {
               <Route path="/validate/:certNumber" element={<ValidatePage />} />
               <Route path="/validate" element={<ValidatePage />} />
               <Route path="/auth/canvas/callback" element={<CanvasCallbackPage />} />
+              <Route path="/act-as" element={<ActAsPage />} />
               <Route path="/practice/:code" element={<PracticeScorePage />} />
               {/* Outside AppShell: it's the window the class sees */}
               <Route path="/courses/:courseId/screen" element={<ProtectedRoute requireTrainer><ClassScreenPage /></ProtectedRoute>} />
