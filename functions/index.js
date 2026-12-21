@@ -144,7 +144,7 @@ function namesLikelyMatch(a, b) {
 
 // Resolves a Canvas identity by email, then picks the active student section
 // enrollment the self-serve exam should use. Only courses on the curated
-// allow-list (config/canvas.courses) count, so an unrelated course (Accent
+// allow-list (config/canvas.courses, minus any marked noExam) count, so an unrelated course (Accent
 // course, a clone not yet listed) can never capture the exam. When `uid` is
 // given, sections where the rater already has a confirmed/published set are
 // passed over, so someone still active in an old Rater Course lands on their
@@ -168,7 +168,9 @@ async function resolveActiveRaterSection(email, apiToken, { uid } = {}) {
   if (!canvasUser) return null
 
   const configSnap = await db.doc('config/canvas').get()
-  const knownCourseIds = new Set((configSnap.data()?.courses || []).map(c => Number(c.id)))
+  // Courses ticked "Certification exam" on Canvas Sync (noExam unset). The
+  // rest (e.g. the Teacher Course) are listed only for syncing and enrolment.
+  const knownCourseIds = new Set((configSnap.data()?.courses || []).filter(c => !c.noExam).map(c => Number(c.id)))
 
   const enrollments = (await canvasFetchAll(
     `/api/v1/users/${canvasUser.id}/enrollments?type[]=StudentEnrollment&state[]=active&per_page=100`,

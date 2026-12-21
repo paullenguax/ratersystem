@@ -12,9 +12,13 @@ import { CheckCircle2, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, X } fro
 
 interface CanvasConfig {
   apiToken: string
-  courses: { id: string; name: string }[]
+  courses: CanvasCourse[]
   notificationEmail?: string
 }
+
+// noExam: still listed for Canvas Sync and the enrol wizard, but /take-test
+// never builds a certification set from it (e.g. the Teacher Course)
+type CanvasCourse = { id: string; name: string; noExam?: boolean }
 
 interface CanvasUser {
   canvasId: number
@@ -83,7 +87,7 @@ export function CanvasSyncPage() {
   const [config, setConfig] = useState<CanvasConfig | null>(null)
   const [tokenDraft, setTokenDraft] = useState('')
   const [notifyDraft, setNotifyDraft] = useState('')
-  const [coursesDraft, setCoursesDraft] = useState<{ id: string; name: string }[]>([])
+  const [coursesDraft, setCoursesDraft] = useState<CanvasCourse[]>([])
   const [newCourseId, setNewCourseId] = useState('')
   const [newCourseName, setNewCourseName] = useState('')
   const [showSettings, setShowSettings] = useState(false)
@@ -254,6 +258,9 @@ export function CanvasSyncPage() {
 
             <div className="space-y-2">
               <label className="text-sm font-medium">Courses</label>
+              <p className="text-xs text-muted-foreground">
+                Courses used for syncing and enrolment. "Certification exam" marks the rater and refresher courses that /take-test may build a certification set from; untick any other course.
+              </p>
               {coursesDraft.map((c, i) => (
                 <div key={i} className="flex items-center gap-2">
                   <Input
@@ -268,6 +275,14 @@ export function CanvasSyncPage() {
                     placeholder="ID"
                     className="w-24"
                   />
+                  <label className="flex items-center gap-1.5 text-xs whitespace-nowrap" title="Untick for courses that aren't rater or refresher courses: they stay here for syncing and enrolment, but /take-test never gives anyone a certification set from them">
+                    <input
+                      type="checkbox"
+                      checked={!c.noExam}
+                      onChange={e => setCoursesDraft(prev => prev.map((x, j) => j === i ? { ...x, noExam: e.target.checked ? undefined : true } : x))}
+                    />
+                    Certification exam
+                  </label>
                   <button
                     type="button"
                     onClick={() => setCoursesDraft(prev => prev.filter((_, j) => j !== i))}
