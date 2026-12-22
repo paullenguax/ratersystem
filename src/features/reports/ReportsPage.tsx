@@ -179,7 +179,7 @@ function buildEmail(params: {
   const outcomeText =
     outcome === 'pass'     ? 'we are happy to award your certificate, with no real advisories.' :
     outcome === 'advisory' ? `we are happy to award your certificate. ${advisoryText || '[ADVISORY DETAIL]'}` :
-                             `we are not yet in a position to award your certificate. ${advisoryText || '[REASON]'}`
+                             `since differing interpretations of the rating scale are a threat to testing reliability, we are not yet in a position to award your certificate. ${advisoryText || '[REASON]'}`
 
   let repeaterSentence = ''
   if (isRepeater && prevRaterNumber) {
@@ -216,6 +216,10 @@ function buildEmail(params: {
     '',
     `Also in the table is a measurement of your "reliability" (that is, how predictably you rate). This is the Infit MnSq score of ${infitVal}. A high number means you are rating somewhat "randomly" and a lower number more "uniformly". A commonly accepted range here for high-stakes testing is 0.7 - 1.3, with a lower number being less problematic than a high number which indicates "wild" scoring. So, you are ${infitInRange ? 'inside' : 'outside'} this range.`,
     '',
+    ...(outcome === 'fail' ? [
+      `Overall, though, your scores being so ${isNaN(measureNum) || measureInRange ? '[HARSH/LENIENT]' : measureNum > 0 ? 'harsh' : 'lenient'} suggest a differing approach to interpretation of the rating scale to that of most raters.`,
+      '',
+    ] : []),
     `With this in mind, ${outcomeText}`,
     '',
     ...(outcome === 'fail' ? [] : [
@@ -225,6 +229,13 @@ function buildEmail(params: {
       '',
     ]),
     ...(repeaterSentence ? [repeaterSentence, ''] : []),
+    ...(outcome === 'fail' ? [
+      `However, I don't want you to feel too bad about this! It's not uncommon for initial raters to spend some time "calibrating".`,
+      '',
+      `We've provided a second set of tests for you to try, at the same link (https://www.lenguax.com/ratersystem/take-test), and you can also go back and re-listen to some of the first set with this feedback in mind.`,
+      '',
+      `Good luck with the second set, and best wishes`,
+    ] : [
     `If possible, could you leave us some feedback?`,
     '',
     `If you wish to do this in "public", so to speak, you can do so here:`,
@@ -241,6 +252,7 @@ function buildEmail(params: {
     `Thanks again, well done, and we'll be in touch soon.`,
     '',
     `Best wishes`,
+    ]),
   ].join('\n')
 }
 
