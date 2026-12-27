@@ -18,7 +18,7 @@ Roles: `admin`, `senior_rater`, `trainee`.
 
 ## Key Firestore collections
 
-`people`, `test_bank`, `sessions`, `assignments`, `scores`, `certificates`, `official_forms`, `cert_config/templates`, `benchmark_items`, `benchmark_results`, `pronunciation_config/status`, `config/canvas`, `canvasEnrollmentLog`, `practice_sessions`, `practice_scores`, `audit_centres`, `centre_audits` (functions-only writes)
+`people`, `test_bank`, `sessions`, `assignments`, `scores`, `certificates`, `official_forms`, `cert_config/templates`, `benchmark_items`, `benchmark_results`, `pronunciation_config/status`, `config/canvas`, `canvasEnrollmentLog`, `practice_sessions`, `practice_scores`, `audit_centres`, `centre_audits` and `oversight_reports` (functions-only writes)
 
 ## Canvas integration
 

@@ -99,7 +99,8 @@ async function auditPdf(d) {
   y -= 50
   pair('Satellite Centre', d.centreName)
   pair('Local Auditor', d.submittedBy)
-  if (d.form) pair('Date of audit', longDate(d.form.auditDate))
+  const auditDate = d.form?.auditDate ?? d.auditDate
+  if (auditDate) pair('Date of audit', longDate(auditDate))
   pair('Audit due', longDate(d.dueDate))
   y -= 14
 
@@ -154,4 +155,4 @@ async function auditPdf(d) {
   return Buffer.from(await pdf.save())
 }
 
-module.exports = { auditPdf }
+module.exports = { auditPdf, fonts, wrap }

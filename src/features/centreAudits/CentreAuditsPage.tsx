@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore'
 import { Plus, Upload, Settings } from 'lucide-react'
@@ -72,7 +72,8 @@ export function CentreAuditsPage() {
           <h1 className="text-2xl font-semibold">Centre Audits</h1>
           <p className="text-sm text-muted-foreground mt-1">Annual Local Auditor audits: requested, received and signed off.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
+          <Button variant="outline" render={<Link to="/centre-audits/oversight" />} nativeButton={false}>Oversight Reports</Button>
           <Button variant="outline" onClick={() => setPanel('settings')}><Settings className="size-4 mr-1.5" /> Settings</Button>
           <Button variant="outline" onClick={() => setPanel('import')}><Upload className="size-4 mr-1.5" /> Add several</Button>
           <Button onClick={() => open('new')}><Plus className="size-4 mr-1.5" /> Add centre</Button>

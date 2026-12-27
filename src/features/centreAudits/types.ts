@@ -8,6 +8,11 @@ export interface AuditCentre {
   ccEmail: string
   nextDue: string // YYYY-MM-DD
   notes: string
+  // For the Oversight Report
+  code?: string
+  administrators?: string
+  raters?: string
+  interlocutors?: string
   active: boolean
   remindersPaused: boolean
   // Set by the functions in audits.js
@@ -37,6 +42,7 @@ export interface CentreAudit {
   files: AuditFile[]
   // Set when the form was filled in online
   form?: AuditForm | null
+  auditDate?: string
   exceptions?: { id: string; label: string; section: string; result: 'no' | 'na'; comment: string }[] | null
   result?: 'standard' | 'non_standard'
   signedCopy?: AuditFile
@@ -60,6 +66,7 @@ export interface AuditSettings {
   escalateAfterDays: number
   signOffWithinDays: number
   signOffEmails: string[]
+  leadAuditor: string
   alertEmails: string[]
   replyTo: string
   form?: { path: string; name: string } | null
@@ -72,6 +79,7 @@ export const DEFAULT_SETTINGS: AuditSettings = {
   escalateAfterDays: 21,
   signOffWithinDays: 3,
   signOffEmails: ['paul@lenguax.com'],
+  leadAuditor: 'Paul Read',
   alertEmails: [],
   replyTo: '',
 }

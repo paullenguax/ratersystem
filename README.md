@@ -60,6 +60,7 @@ Role is determined by the `people` Firestore collection — the doc ID **must** 
 | `certificates` | Lenguax cert records (L-prefix numbers); `sharePointItemId`/`shareLink`/`shareLinkExpiresAt` hold the per-candidate anonymous SharePoint view link, when one has been issued. `raterId`/`sessionName` are set only on certificates issued from the Reports page (the rater and event it was issued for) |
 | `certificateShareLinkLog` | Append-only audit trail of anonymous share links issued for certificates (candidate, cert number, link, expiry, issuer, timestamp) — admin read/write only |
 | `audit_centres` / `centre_audits` | Register of test centres and one audit per centre per year (status, files, email log, sign-off). `centre_audits` is written only by functions. Settings in `config/audits` — see "Centre audits" below |
+| `oversight_reports` | Annual Compliance Oversight Reports: findings and every version sent. Written only by functions |
 | `official_forms` | CAA 5012 and DGAC 87i records |
 | `cert_config/templates` | Storage URL overrides per cert type |
 | `benchmark_items` | MCQ items for Benchmark Check — vocabulary/structure/comprehension constructs, reading/listening modalities |
@@ -1641,9 +1642,10 @@ Like Canvas's "Act as": People → open a person → **View as {name}** opens a 
 - **Daily run:** `auditDailyRun`, 08:00 Europe/London, the project's first scheduled function. Does nothing until `config/audits.remindersOn` is true. A failed email is retried the next day; missed days produce one email, not several. `auditPreviewRun` is the same code with nothing sent or saved.
 - **Uploads:** go through `auditUploadFile`, which checks the link's token, the size (15 MB) and the content type, then saves to Storage `centre-audits/`. There's no client access to that path; admins download through 15-minute signed links.
 - **Deploying:** functions and rules aren't deployed by the GitHub Action. Deploy these **before** merging:
-  `firebase deploy --only firestore:rules,storage,functions:auditUploadInfo,functions:auditUploadFile,functions:auditRemoveFile,functions:auditSaveDraft,functions:auditSubmit,functions:auditSendNow,functions:auditUploadLink,functions:auditFileUrl,functions:auditReview,functions:auditPreviewRun,functions:auditDailyRun`
+  `firebase deploy --only firestore:rules,storage,functions:auditUploadInfo,functions:auditUploadFile,functions:auditRemoveFile,functions:auditSaveDraft,functions:auditSubmit,functions:auditSendNow,functions:auditUploadLink,functions:auditFileUrl,functions:auditReview,functions:auditPreviewRun,functions:auditDailyRun,functions:oversightList,functions:oversightSave,functions:oversightPreview,functions:oversightIssue,functions:oversightFileUrl`
   The CLI may ask to enable the Cloud Scheduler API the first time.
-- **Not built:** the Annual Compliance Oversight Report (issued to each centre, from the audit plus Official Examiner Monitoring), and the Local Auditor Training Course Record.
+- **Oversight Reports:** `/centre-audits/oversight` (admin), `functions/oversight.js` and `oversightPdf.js` (form 2022_1, logos in `functions/assets/`). One `oversight_reports` doc per centre per calendar year, id `{centreId}_{year}`, with every issued version in `issues`. The server decides what can be sent (`problemFor`); decisions are stored against the audit points they were made on, so a later audit asks again.
+- **Not built:** the Local Auditor Training Course Record. Senior Examiner assessments and Candidate Feedback aren't held here, so the sender confirms they've been checked.
 
 ## Last updated
 

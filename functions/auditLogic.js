@@ -15,6 +15,8 @@ const DEFAULTS = {
   signOffWithinDays: 3,
   // Who can give the Standard / Non-Standard result. Empty = any admin
   signOffEmails: ['paul@lenguax.com'],
+  // Named on the Oversight Reports
+  leadAuditor: 'Paul Read',
   alertEmails: [],
   replyTo: '',
 }

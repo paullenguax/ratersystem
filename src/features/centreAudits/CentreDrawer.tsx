@@ -33,6 +33,7 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
   const [form, setForm] = useState({
     name: centre?.name ?? '', auditorName: centre?.auditorName ?? '', auditorEmail: centre?.auditorEmail ?? '',
     ccEmail: centre?.ccEmail ?? '', nextDue: centre?.nextDue ?? '', notes: centre?.notes ?? '',
+    code: centre?.code ?? '', administrators: centre?.administrators ?? '', raters: centre?.raters ?? '', interlocutors: centre?.interlocutors ?? '',
     active: centre?.active ?? true, remindersPaused: centre?.remindersPaused ?? false,
   })
   const [personal, setPersonal] = useState<string | null>(null)
@@ -58,7 +59,7 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
   }
 
   async function save() {
-    const payload = { ...form, name: form.name.trim(), auditorName: form.auditorName.trim(), auditorEmail: form.auditorEmail.trim().toLowerCase(), ccEmail: form.ccEmail.trim().toLowerCase(), notes: form.notes.trim() }
+    const payload = { ...form, name: form.name.trim(), auditorName: form.auditorName.trim(), auditorEmail: form.auditorEmail.trim().toLowerCase(), ccEmail: form.ccEmail.trim().toLowerCase(), notes: form.notes.trim(), code: form.code.trim(), administrators: form.administrators.trim(), raters: form.raters.trim(), interlocutors: form.interlocutors.trim() }
     if (!payload.name) return setMessage({ ok: false, text: 'Enter the centre’s name' })
     for (const e of [payload.auditorEmail, payload.ccEmail]) {
       if (e && !EMAIL_RE.test(e)) return setMessage({ ok: false, text: `${e} isn’t a valid email address` })
@@ -120,6 +121,7 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
             <p>Uploaded by <strong>{audit.submittedBy}</strong>, {showTime(audit.submittedAt)}. Due {showDay(audit.dueDate)}.</p>
             {evidence && <p>Evidence of the action required: {audit.returnNote}</p>}
             {fileList(audit.id, audit.files)}
+            {!evidence && !audit.form && audit.auditDate && <p>Audit carried out {showDay(audit.auditDate)}. The centre uploaded its own form.</p>}
             {!evidence && audit.form && (
               <>
                 <p>Audit carried out {showDay(audit.form.auditDate)}. Declaration {audit.form.declaration}: {audit.form.declaration === 'A' ? 'all procedures met' : 'errors noted will be resolved before the next test day'}.</p>
@@ -198,6 +200,13 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
             <div key={k} className="space-y-1">
               <Label htmlFor={`centre-${k}`}>{label}</Label>
               <Input id={`centre-${k}`} type={type} value={form[k]} onChange={e => set({ [k]: e.target.value })} className={type === 'date' ? 'w-44' : ''} />
+            </div>
+          ))}
+          <h4 className="pt-2 text-muted-foreground">For the Oversight Report</h4>
+          {([['code', 'Centre code (used in the reference number)', 12], ['administrators', 'TEAC Administrator(s)', 400], ['raters', 'TEAC Rater(s)', 400], ['interlocutors', 'TEAC Interlocutor(s)', 400]] as const).map(([k, label, max]) => (
+            <div key={k} className="space-y-1">
+              <Label htmlFor={`centre-${k}`}>{label}</Label>
+              <Input id={`centre-${k}`} value={form[k]} maxLength={max} onChange={e => set({ [k]: e.target.value })} className={k === 'code' ? 'w-44' : ''} />
             </div>
           ))}
           <div className="space-y-1">

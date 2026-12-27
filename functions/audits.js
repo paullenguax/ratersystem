@@ -366,6 +366,14 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     }
     if (!current.files.length) throw new HttpsError('failed-precondition', evidenceOnly ? 'Please attach the evidence first' : 'Please attach the audit first')
 
+    // Uploaded forms too: the Oversight Report goes by the year of the audit,
+    // and a paper one can be sent in long after it was done
+    const auditDate = form?.auditDate ?? request.data?.auditDate
+    if (!evidenceOnly && !form) {
+      if (!L.isDay(auditDate)) throw new HttpsError('invalid-argument', 'Enter the date of the audit')
+      if (auditDate > today) throw new HttpsError('invalid-argument', 'The date of the audit can’t be in the future')
+    }
+
     const made = form && await savePdf(ref.id, `${fileSafe(`Centre Audit Form - ${current.centreName} - ${form.auditDate}`)}.pdf`, {
       centreName: current.centreName, dueDate: current.dueDate, submittedBy, submittedDay: today, form,
     })
@@ -378,7 +386,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
         status: 'received', files, receivedDay: today, lastAlertDay: null, submittedAt: now(), submittedBy,
         // Evidence doesn't replace the auditor's signature or the form
         ...(!evidenceOnly && {
-          form, auditedBy: submittedBy, auditedDay: today,
+          form, auditDate, auditedBy: submittedBy, auditedDay: today,
           exceptions: form ? Form.exceptions(form) : null,
           ...(form && { draft: form }),
         }),
@@ -477,7 +485,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     // Made first: if the signed copy can't be produced, nothing is signed off
     const made = review && await savePdf(ref.id, `${fileSafe(`Centre Audit signed copy - ${before.centreName} - ${today}`)}.pdf`, {
       centreName: before.centreName, dueDate: before.dueDate, submittedBy: before.auditedBy, submittedDay: before.auditedDay,
-      form: before.form ?? null, review,
+      form: before.form ?? null, auditDate: before.auditDate, review,
     })
 
     const { audit, centre } = await db().runTransaction(async tx => {
@@ -529,7 +537,12 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     console.log(`centre audits: ${emails.length} reminder(s) sent`)
   })
 
+  const oversight = require('./oversight')({
+    db, now, bucket, assertAdmin, caller, getSettings, str, signedUrl, fileSafe, sendResendEmail, RESEND_API_KEY,
+  })
+
   return {
+    ...oversight,
     auditUploadInfo, auditUploadFile, auditRemoveFile, auditSaveDraft, auditSubmit,
     auditSendNow, auditUploadLink, auditFileUrl, auditReview, auditPreviewRun, auditDailyRun,
   }

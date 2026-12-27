@@ -65,6 +65,7 @@ import { AccentCoursePage } from '@/features/accentCourse/AccentCoursePage'
 import { PracticePage } from '@/features/practice/PracticePage'
 import { PracticeScorePage } from '@/features/practice/PracticeScorePage'
 import { CentreAuditsPage } from '@/features/centreAudits/CentreAuditsPage'
+import { OversightPage } from '@/features/centreAudits/OversightPage'
 import { AuditUploadPage } from '@/features/centreAudits/AuditUploadPage'
 
 const queryClient = new QueryClient()
@@ -131,6 +132,7 @@ export default function App() {
                 <Route path="feedback-report" element={<ProtectedRoute allowedRoles={['admin', 'senior_rater']}><FeedbackReportPage /></ProtectedRoute>} />
                 <Route path="certificates"   element={<ProtectedRoute allowedRoles={['admin']}><CertificatesPage /></ProtectedRoute>} />
                 <Route path="centre-audits" element={<ProtectedRoute allowedRoles={['admin']}><CentreAuditsPage /></ProtectedRoute>} />
+                <Route path="centre-audits/oversight" element={<ProtectedRoute allowedRoles={['admin']}><OversightPage /></ProtectedRoute>} />
                 <Route path="official-forms" element={<ProtectedRoute allowedRoles={['admin']}><OfficialFormsPage /></ProtectedRoute>} />
                 <Route path="benchmark"   element={<ProtectedRoute allowedRoles={['admin']}><BenchmarkPage /></ProtectedRoute>} />
                 <Route path="accent-course" element={<ProtectedRoute allowedRoles={['admin']}><AccentCoursePage /></ProtectedRoute>} />

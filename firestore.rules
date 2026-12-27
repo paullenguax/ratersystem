@@ -351,6 +351,13 @@ service cloud.firestore {
       allow delete: if false; // set active: false, to keep the history
     }
 
+    // Annual Compliance Oversight Reports, one per centre per year. Written
+    // only by oversight.js, as the record of what each centre was sent.
+    match /oversight_reports/{reportId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /centre_audits/{auditId} {
       allow read: if isAdmin();
       allow write: if false;

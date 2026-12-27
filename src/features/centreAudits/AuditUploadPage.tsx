@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { AuditFormFields } from './AuditFormFields'
-import { errorText, showDay, showSize, type AuditFile, type AuditForm, type CentreAudit, type FormDefinition } from './types'
+import { errorText, londonDay, showDay, showSize, type AuditFile, type AuditForm, type CentreAudit, type FormDefinition } from './types'
 
 // Public page, reached from the private link in a centre's audit email. It
 // never touches Firestore: everything goes through functions that check the
@@ -22,7 +22,7 @@ const infoFn = httpsCallable<Link, Info>(functions, 'auditUploadInfo')
 const uploadFn = httpsCallable<Link & { name: string; data: string }, AuditFile>(functions, 'auditUploadFile', { timeout: 120000 })
 const removeFn = httpsCallable<Link & { fileId: string }, unknown>(functions, 'auditRemoveFile')
 const saveDraftFn = httpsCallable<Link & { form: AuditForm }, unknown>(functions, 'auditSaveDraft')
-const submitFn = httpsCallable<Link & { submittedBy: string; mode: Mode; form?: AuditForm; signed?: boolean }, { confirmed: boolean }>(functions, 'auditSubmit')
+const submitFn = httpsCallable<Link & { submittedBy: string; mode: Mode; auditDate?: string; form?: AuditForm; signed?: boolean }, { confirmed: boolean }>(functions, 'auditSubmit')
 
 const EMPTY: AuditForm = { auditDate: '', declaration: null, answers: {} }
 
@@ -106,7 +106,7 @@ export function AuditUploadPage() {
     clearTimeout(timer.current)
     await saving.current
     try {
-      setDone((await submitFn({ auditId, token, submittedBy: name.trim(), mode: asForm ? 'form' : 'upload', ...(asForm && { form, signed }) })).data)
+      setDone((await submitFn({ auditId, token, submittedBy: name.trim(), mode: asForm ? 'form' : 'upload', ...(asForm ? { form, signed } : !info?.evidenceOnly && { auditDate: form.auditDate }) })).data)
       setSaved('')
     } catch (e) {
       setError(errorText(e))
@@ -176,6 +176,12 @@ export function AuditUploadPage() {
           <AuditFormFields definition={info.form} form={form} showMissing={showMissing} onChange={change} />
         </>
       )}
+      {!online && !info.evidenceOnly && (
+        <div className="space-y-1">
+          <Label htmlFor="audit-date">Date of the audit</Label>
+          <Input id="audit-date" type="date" max={londonDay()} value={form.auditDate} onChange={e => change({ ...form, auditDate: e.target.value })} className="w-44" />
+        </div>
+      )}
       {!online && !info.evidenceOnly && info.formUrl && (
         <a href={info.formUrl} className="inline-flex items-center gap-1.5 text-sm text-[#00528C] underline">
           <Download className="size-4" /> Download the blank form ({info.formName})
@@ -212,7 +218,7 @@ export function AuditUploadPage() {
         </label>
       )}
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-      <Button className="w-full" disabled={!!busy || !name.trim() || (online ? !signed : !info.files.length)} onClick={() => submit(online)}>
+      <Button className="w-full" disabled={!!busy || !name.trim() || (online ? !signed : !info.files.length || (!info.evidenceOnly && !form.auditDate))} onClick={() => submit(online)}>
         {busy || (info.evidenceOnly ? 'Send evidence' : online ? 'Sign and send' : 'Send audit to Lenguax')}
       </Button>
     </>

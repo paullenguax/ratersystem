@@ -52,6 +52,28 @@ form is there as a PDF. Then choose one:
 Only the people listed in **Settings** can give a result. The form promises
 the signed copy within 5 days, so we're reminded after 3.
 
+## Oversight Reports
+
+**Oversight Reports**, at the top of the page, lists every active centre for
+the year. Each report is filled in from the centre's details and its audit.
+
+1. Once only: open each centre in Centre Audits and add its **centre code**
+   and the names of its Administrators, Raters and Interlocutors.
+2. If the audit was Non-Standard, had a No, or was uploaded as the centre's
+   own form, the report waits for you. Open it, add any **Level 1**,
+   **Level 2** or **Observation**, and save. If there's nothing to report,
+   click **Nothing to report from these**.
+3. Tick the centres, confirm you've checked the Senior Examiner's assessments
+   and the Candidate Feedback survey, and click **Send**. Those two aren't
+   held here, so add anything from them as a finding first.
+
+Each auditor is emailed the PDF, and we keep a copy. If you change the findings
+later, you can send an updated report with the next number (-02).
+
+A centre needs an audit with a result, carried out in that year. For an audit
+done on paper, use **Copy upload link**, upload it with its real date, and give
+the result.
+
 ## Chasing by hand
 
 Open the centre and choose **Send reminder now**, or **Write personal
