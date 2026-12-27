@@ -1,8 +1,8 @@
-// The Centre Audit Form (2020_1) as data. The upload page, the validation and
+// The Centre Audit Form (2022_1) as data. The upload page, the validation and
 // the PDF all read it from here. `label` is the form's own wording; `help`
 // prompts the auditor on what to look at. If the form is reissued, change
 // VERSION: submitted audits keep their own PDF, so old ones aren't affected.
-const VERSION = '2020_1'
+const VERSION = '2022_1'
 
 const SECTIONS = [
   { id: 'P', title: 'Buildings, facilities and paperwork', items: [
