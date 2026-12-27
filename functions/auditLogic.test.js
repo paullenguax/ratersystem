@@ -3,6 +3,8 @@ const test = require('node:test')
 const assert = require('node:assert')
 const { addYear, isDay, withDefaults, planCentre, fileType, londonDay } = require('./auditLogic')
 
+const Form = require('./auditForm')
+
 const S = withDefaults({})
 const centre = { nextDue: '2027-03-31', auditorEmail: 'a@example.com', active: true }
 const asked = { status: 'requested', dueDate: '2027-03-31', sentDays: [-30], lastEmailedDay: '2027-03-01' }
@@ -55,6 +57,29 @@ test('returned audits resume reminders and get a week before escalation', () => 
   const a = { ...asked, status: 'returned', returnedDay: '2027-04-25', sentDays: S.reminderDays, lastEmailedDay: '2027-04-25' }
   assert.equal(planCentre(centre, a, S, '2027-04-28').alert, null)
   assert.equal(planCentre(centre, a, S, '2027-05-02').alert, 'chase')
+})
+
+test('Non-Standard: weekly evidence reminders counted from the result, then an alert', () => {
+  const a = { ...asked, status: 'returned', result: 'non_standard', returnedDay: '2027-03-05', lastEmailedDay: '2027-03-05' }
+  assert.equal(planCentre(centre, a, S, '2027-03-11').email, null)
+  assert.equal(planCentre(centre, a, S, '2027-03-12').email, 'evidence')
+  const late = planCentre(centre, a, S, '2027-03-26')
+  assert.deepEqual([late.email, late.alert], [null, 'chase_evidence'])
+})
+
+test('the form: complete, honest declaration, comments on exceptions', () => {
+  const answers = Object.fromEntries(Form.ITEMS.map(i => [i.id, { result: 'yes', comment: '' }]))
+  const f = { auditDate: '2027-03-01', declaration: 'A', answers }
+  const problem = x => Form.formProblem(Form.cleanForm(x), '2027-03-02')
+  assert.equal(Form.ITEMS.length, 37)
+  assert.equal(problem(f), '')
+  assert.match(problem({ ...f, auditDate: '2027-03-03' }), /future/)
+  assert.match(problem({ ...f, answers: { ...answers, P1: {} } }), /1 question still needs/)
+  assert.match(problem({ ...f, answers: { ...answers, P9: { result: 'no' } } }), /comment/)
+  const no = { ...answers, P9: { result: 'no', comment: 'x' } }
+  assert.match(problem({ ...f, answers: no }), /Choose B/)
+  assert.equal(problem({ ...f, declaration: 'B', answers: no }), '')
+  assert.deepEqual(Form.cleanForm({ answers: { evil: { result: 'yes' }, P1: { result: 'maybe' } } }).answers, {})
 })
 
 test('paused, inactive, no email, moved date', () => {

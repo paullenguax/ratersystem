@@ -1636,13 +1636,14 @@ Like Canvas's "Act as": People → open a person → **View as {name}** opens a 
 `/centre-audits` (admin) and `/audit-upload/:auditId/:token` (public, no login). How to use it: `docs/manual/centre-audits.md`.
 
 - **Code:** `src/features/centreAudits/`, `functions/audits.js` (everything that writes), `functions/auditLogic.js` (when to email or alert; no Firebase). Tests: `node --test` in `functions/`.
-- **Cycle:** `requested` → `received` → `signed_off`, or `returned` and back to `received`. `audit_centres.currentAuditId` is the open audit. Sign-off clears it and moves `nextDue` on a year.
+- **Form:** `functions/auditForm.js` holds the wording of Centre Audit Form 2020_1 and its validation; `functions/auditPdf.js` draws it (pdf-lib, DejaVu for non-Western names). The upload page gets the wording from the server. If the form is reissued, change it there and bump `VERSION`. Centres can also upload their own form.
+- **Cycle:** `requested` → `received` → `signed_off`, or `returned` and back to `received`. `result` is `standard` or `non_standard`. `returned` with `result: 'non_standard'` means the audit is in and only evidence is wanted. Results are limited to `config/audits.signOffEmails` (default Paul). `audit_centres.currentAuditId` is the open audit. Sign-off clears it and moves `nextDue` on a year.
 - **Daily run:** `auditDailyRun`, 08:00 Europe/London, the project's first scheduled function. Does nothing until `config/audits.remindersOn` is true. A failed email is retried the next day; missed days produce one email, not several. `auditPreviewRun` is the same code with nothing sent or saved.
 - **Uploads:** go through `auditUploadFile`, which checks the link's token, the size (15 MB) and the content type, then saves to Storage `centre-audits/`. There's no client access to that path; admins download through 15-minute signed links.
 - **Deploying:** functions and rules aren't deployed by the GitHub Action. Deploy these **before** merging:
-  `firebase deploy --only firestore:rules,storage,functions:auditUploadInfo,functions:auditUploadFile,functions:auditRemoveFile,functions:auditSubmit,functions:auditSendNow,functions:auditUploadLink,functions:auditFileUrl,functions:auditReview,functions:auditPreviewRun,functions:auditDailyRun`
+  `firebase deploy --only firestore:rules,storage,functions:auditUploadInfo,functions:auditUploadFile,functions:auditRemoveFile,functions:auditSaveDraft,functions:auditSubmit,functions:auditSendNow,functions:auditUploadLink,functions:auditFileUrl,functions:auditReview,functions:auditPreviewRun,functions:auditDailyRun`
   The CLI may ask to enable the Cloud Scheduler API the first time.
-- **Not built:** the annual Oversight Report.
+- **Not built:** the Annual Compliance Oversight Report (issued to each centre, from the audit plus Official Examiner Monitoring), and the Local Auditor Training Course Record.
 
 ## Last updated
 

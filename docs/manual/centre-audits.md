@@ -24,15 +24,33 @@ collects it and records the sign-off.
 
 You can change all of these times in **Settings**.
 
-## Signing off
+## What the centre does
 
-Open the centre, download the files, then either:
+The link opens the **Centre Audit Form (2020_1)** to fill in online. Answers
+save as they go. Any No or N/A needs a comment, a copy of the Health & Safety
+policy must be attached, and declaration A isn't available if anything was
+answered No. The auditor signs by typing their name and ticking a box.
 
-- **Sign off**: the auditor is told, and the next audit is set for a year
-  after this one was due. You can change that date first. A sign-off can't be
-  undone.
-- **Ask for changes**: your note is emailed to the auditor and the upload link
-  opens again. The earlier files are kept.
+Centres that use their own audit system can upload their completed form
+instead.
+
+## Giving the result
+
+Open the centre. Anything answered No or N/A is listed for you, and the full
+form is there as a PDF. Then choose one:
+
+- **Sign off as Standard**: the auditor is emailed the signed copy, and the
+  next audit is set for a year after this one was due. You can change that
+  date first. It can't be undone.
+- **Sign as Non-Standard**: the auditor is emailed the signed copy and your
+  note on what must be done, and the link reopens for evidence only. They're
+  reminded weekly, and we're alerted after 21 days. When the evidence arrives,
+  choose **Accept evidence and sign off**.
+- **Send back as incomplete**: for a form you can't review as it is. No result
+  is recorded and the auditor keeps their answers.
+
+Only the people listed in **Settings** can give a result. The form promises
+the signed copy within 5 days, so we're reminded after 3.
 
 ## Chasing by hand
 

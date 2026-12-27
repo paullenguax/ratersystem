@@ -9,6 +9,8 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https')
 const { onSchedule } = require('firebase-functions/v2/scheduler')
 const admin = require('firebase-admin')
 const L = require('./auditLogic')
+const Form = require('./auditForm')
+const { auditPdf } = require('./auditPdf')
 
 const APP = 'https://lenguax.com/ratersystem'
 const FROM = 'Lenguax <notifications@lenguax.com>'
@@ -30,32 +32,40 @@ function centreEmail(kind, centre, audit, auditId, today, extra = {}) {
   const due = longDate(audit.dueDate)
   const late = L.diffDays(today, audit.dueDate)
   const link = uploadLink(auditId, audit)
-  const how = `You can upload it here, with no login needed:\n\n${link}\n\nThe link is for ${centre.name} only, so please share it only with colleagues who are helping with the audit.`
+  const how = `You can fill it in online, or upload a completed form, with no login needed:\n\n${link}\n\nThe link is for ${centre.name} only, so please share it only with colleagues who are helping with the audit.`
   let subject, body
   if (kind === 'request') {
     subject = `Annual audit for ${centre.name}: due ${due}`
-    body = `The annual audit for ${centre.name} ${late > 0 ? `was due on ${due}` : `is due by ${due}`}. As the Local Auditor, please complete the audit form and send it to us.\n\n${how}`
+    body = `The annual audit for ${centre.name} ${late > 0 ? `was due on ${due}` : `is due by ${due}`}. As the Local Auditor, please complete the audit and send it to us within 5 days of carrying it out.\n\n${how}`
   } else if (kind === 'reminder') {
     subject = `${late > 0 ? 'Overdue' : 'Reminder'}: annual audit for ${centre.name}`
     body = `We haven't yet received the annual audit for ${centre.name}, which ${late > 0 ? `was due on ${due}` : `is due by ${due}`}.\n\n${how}`
   } else if (kind === 'personal') {
     subject = `Annual audit for ${centre.name}`
-    body = `${extra.message}\n\n${how}`
+    body = `${extra.message}\n\n${audit.result === 'non_standard' ? `You can upload it here, with no login needed:\n\n${link}` : how}`
   } else if (kind === 'received') {
     subject = `Received: annual audit for ${centre.name}`
-    body = `Thank you. We've received the annual audit for ${centre.name}. We'll review it and email you once it has been signed off.`
+    body = `Thank you. We've received ${extra.evidenceOnly ? 'your evidence for the' : 'the'} annual audit for ${centre.name}. We'll review it and email you the result within 5 days.`
+  } else if (kind === 'non_standard' || kind === 'evidence') {
+    const action = `${extra.message}\n\nPlease send evidence that this has been done before your next test day. You can upload it here, with no login needed:\n\n${link}`
+    subject = kind === 'evidence' ? `Reminder: action needed after the audit of ${centre.name}` : `Action needed: annual audit for ${centre.name}`
+    body = kind === 'evidence'
+      ? `We haven't yet received evidence of the action agreed after the annual audit of ${centre.name}. What we need is:\n\n${action}`
+      : !extra.pdf ? `Thank you for the evidence you sent for the annual audit for ${centre.name}. We still need the following before we can sign it off:\n\n${action}`
+      : `Thank you for sending the annual audit for ${centre.name}. We've reviewed it, and the result is Non-Standard, which means further action is required:\n\n${action}${extra.pdf ? '\n\nThe signed copy is attached.' : ''}`
   } else if (kind === 'returned') {
     subject = `Changes needed: annual audit for ${centre.name}`
     body = `Thank you for sending the annual audit for ${centre.name}. Before we can sign it off, we need the following:\n\n${extra.message}\n\nPlease send us the complete, corrected audit. ${how}`
   } else {
     subject = `Signed off: annual audit for ${centre.name}`
-    body = `The annual audit for ${centre.name} has been reviewed and signed off. There is nothing more you need to do.\n\nYour next audit is due by ${longDate(extra.nextDue)}. We'll be in touch before then.`
+    body = `The annual audit for ${centre.name} has been reviewed and signed off${extra.closed ? ', and the action we asked for is complete' : '. The result is Standard'}. There is nothing more you need to do, and the signed copy is attached.\n\nYour next audit is due by ${longDate(extra.nextDue)}. We'll be in touch before then.`
   }
   return {
     from: FROM,
     to: centre.auditorEmail,
     ...(centre.ccEmail && { cc: centre.ccEmail }),
     ...(extra.replyTo && { reply_to: extra.replyTo }),
+    ...(extra.pdf && { attachments: [{ filename: extra.pdfName, content: extra.pdf.toString('base64') }] }),
     subject,
     text: `${hello}\n\n${body}\n\nIf you have any questions, just reply to this email.\n\n${SIGN_OFF}`,
   }
@@ -63,6 +73,7 @@ function centreEmail(kind, centre, audit, auditId, today, extra = {}) {
 
 const ALERT_TEXT = {
   chase: 'Overdue, and the automatic reminders have not worked. Needs a personal reminder',
+  chase_evidence: 'Non-Standard result, and no evidence of the action received yet. Needs a personal reminder',
   no_email: 'Audit is due but there is no auditor email, so nothing can be sent',
   sign_off: 'Audit received and waiting to be signed off',
   email_failed: 'The email to the auditor could not be sent',
@@ -184,7 +195,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
           if (!dryRun) await auditRef(auditId).update({ dueDate: centre.nextDue, sentDays: plan.passed })
         }
         if (plan.email) {
-          const extra = { replyTo: settings.replyTo }
+          const extra = { replyTo: settings.replyTo, message: audit.returnNote }
           if (dryRun) {
             const { to, cc, subject, text } = centreEmail(plan.email, centre, audit, auditId, today, extra)
             emails.push({ to, cc: cc ?? '', subject, text: text.replaceAll(audit.token, '(private link)') })
@@ -256,7 +267,11 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     return {
       centreName: a.centreName, dueDate: a.dueDate, status: a.status,
       returnNote: a.status === 'returned' ? a.returnNote ?? '' : '',
+      // Non-Standard: the audit is in, only evidence of the action is wanted
+      evidenceOnly: a.status === 'returned' && a.result === 'non_standard',
       files: a.files.map(f => ({ id: f.id, name: f.name, size: f.size })),
+      form: { sections: Form.SECTIONS, declarations: Form.DECLARATIONS },
+      draft: ['requested', 'returned'].includes(a.status) ? a.draft ?? null : null,
       formUrl, formName: form?.name ?? null,
     }
   })
@@ -302,37 +317,88 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
       assertOpen(a)
       const file = a.files.find(f => f.id === request.data?.fileId)
       if (file) tx.update(ref, { files: a.files.filter(f => f.id !== file.id) })
-      return file?.path
+      // A file sent with an earlier, returned submission is still on record
+      return a.history.some(h => h.files.some(f => f.id === file?.id)) ? null : file?.path
     })
     if (path) await bucket().file(path).delete({ ignoreNotFound: true })
     return { ok: true }
   })
 
-  const auditSubmit = onCall({ ...publicOpts, secrets: [RESEND_API_KEY] }, async request => {
+  // Saved as the auditor goes, so they can finish later or on another device
+  const auditSaveDraft = onCall(publicOpts, async request => {
+    const ref = auditRef(idArg(request.data?.auditId))
+    const draft = Form.cleanForm(request.data?.form)
+    await db().runTransaction(async tx => {
+      const snap = await tx.get(ref)
+      assertToken(snap, request.data?.token)
+      assertOpen(snap.data())
+      tx.update(ref, { draft })
+    })
+    return { ok: true }
+  })
+
+  async function savePdf(auditId, name, data) {
+    const pdf = await auditPdf(data)
+    const id = crypto.randomBytes(9).toString('hex')
+    const path = `centre-audits/${auditId}/${id}.pdf`
+    await bucket().file(path).save(pdf, { resumable: false, contentType: 'application/pdf' })
+    return { pdf, file: { id, name, path, size: pdf.length, uploadedAt: now(), generated: true } }
+  }
+  const fileSafe = v => v.replace(/[^\p{L}\p{N} ._-]/gu, '').trim()
+
+  const auditSubmit = onCall({ ...publicOpts, memory: '512MiB', secrets: [RESEND_API_KEY] }, async request => {
     const ref = auditRef(idArg(request.data?.auditId))
     const submittedBy = str(request.data?.submittedBy, 120, 'Your name')
     if (!submittedBy) throw new HttpsError('invalid-argument', 'Please enter your name')
     const today = L.londonDay()
+    const first = await ref.get()
+    assertToken(first, request.data?.token)
+    const current = first.data()
+    assertOpen(current)
+    const evidenceOnly = current.result === 'non_standard'
+    let form = null
+    if (!evidenceOnly && request.data?.mode === 'form') {
+      form = Form.cleanForm(request.data?.form)
+      const problem = Form.formProblem(form, today)
+      if (problem) throw new HttpsError('failed-precondition', problem)
+      if (request.data?.signed !== true) throw new HttpsError('failed-precondition', 'Please tick the box to sign the form')
+      if (!current.files.length) throw new HttpsError('failed-precondition', 'Please attach a copy of your Health & Safety policy')
+    }
+    if (!current.files.length) throw new HttpsError('failed-precondition', evidenceOnly ? 'Please attach the evidence first' : 'Please attach the audit first')
+
+    const made = form && await savePdf(ref.id, `${fileSafe(`Centre Audit Form - ${current.centreName} - ${form.auditDate}`)}.pdf`, {
+      centreName: current.centreName, dueDate: current.dueDate, submittedBy, submittedDay: today, form,
+    })
     const audit = await db().runTransaction(async tx => {
-      const snap = await tx.get(ref)
-      assertToken(snap, request.data?.token)
-      const a = snap.data()
+      const a = (await tx.get(ref)).data()
       assertOpen(a)
-      if (!a.files.length) throw new HttpsError('failed-precondition', 'Please attach the audit first')
-      tx.update(ref, { status: 'received', submittedBy, submittedAt: now(), receivedDay: today, lastAlertDay: null })
-      return a
+      if (!a.files.length) throw new HttpsError('failed-precondition', 'Please attach the files again')
+      const files = made ? [made.file, ...a.files] : a.files
+      tx.update(ref, {
+        status: 'received', files, receivedDay: today, lastAlertDay: null, submittedAt: now(), submittedBy,
+        // Evidence doesn't replace the auditor's signature or the form
+        ...(!evidenceOnly && {
+          form, auditedBy: submittedBy, auditedDay: today,
+          exceptions: form ? Form.exceptions(form) : null,
+          ...(form && { draft: form }),
+        }),
+      })
+      return { ...a, files }
+    }).catch(async err => {
+      if (made) await bucket().file(made.file.path).delete({ ignoreNotFound: true })
+      throw err
     })
     // Recorded from here on: an email problem must not look like a failed upload
     let confirmed = false
     try {
       const settings = await getSettings()
       const centre = (await centreRef(audit.centreId).get()).data()
-      confirmed = await sendToCentre('received', centre, audit, ref.id, today, { replyTo: settings.replyTo })
+      confirmed = await sendToCentre('received', centre, audit, ref.id, today, { replyTo: settings.replyTo, evidenceOnly })
       await sendResendEmail({
         from: 'RaterSystem <notifications@lenguax.com>',
         to: alertTo(settings),
-        subject: `Audit received: ${audit.centreName}`,
-        text: `${submittedBy} has uploaded the annual audit for ${audit.centreName} (due ${longDate(audit.dueDate)}, ${audit.files.length} file${audit.files.length === 1 ? '' : 's'}).\n\nReview and sign it off here: ${APP}/centre-audits?centre=${audit.centreId}`,
+        subject: `${evidenceOnly ? 'Evidence' : 'Audit'} received: ${audit.centreName}`,
+        text: `${submittedBy} has sent ${evidenceOnly ? 'evidence of the action required by the' : 'the'} annual audit for ${audit.centreName} (due ${longDate(audit.dueDate)}, ${audit.files.length} file${audit.files.length === 1 ? '' : 's'}).\n\nReview and sign it off here: ${APP}/centre-audits?centre=${audit.centreId}`,
       })
     } catch (err) {
       console.error('auditSubmit: emails failed', err)
@@ -353,9 +419,9 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     assertOpen(audit)
     const settings = await getSettings()
     const today = L.londonDay()
-    const kind = message ? 'personal' : audit.lastEmailedDay ? 'reminder' : 'request'
+    const kind = message ? 'personal' : audit.status === 'returned' && audit.result === 'non_standard' ? 'evidence' : audit.lastEmailedDay ? 'reminder' : 'request'
     const ok = await sendToCentre(kind, centre, audit, auditId, today,
-      { message, by: me.name, replyTo: message ? me.email || settings.replyTo : settings.replyTo },
+      { message: message || audit.returnNote, by: me.name, replyTo: message ? me.email || settings.replyTo : settings.replyTo },
       { lastEmailedDay: today, sentDays: L.passedDays(audit.dueDate, settings, today) })
     if (!ok) throw new HttpsError('unavailable', 'The email could not be sent. Please try again.')
     return { to: centre.auditorEmail }
@@ -372,42 +438,80 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     await assertAdmin(request)
     const snap = await auditRef(idArg(request.data?.auditId)).get()
     const a = snap.data()
-    const file = a && [...a.files, ...a.history.flatMap(h => h.files)].find(f => f.id === request.data?.fileId)
+    const file = a && [...a.files, a.signedCopy, ...a.history.flatMap(h => [...h.files, h.signedCopy])].find(f => f && f.id === request.data?.fileId)
     if (!file) throw new HttpsError('not-found', 'File not found')
     return { url: await signedUrl(file.path, file.name) }
   })
 
-  const auditReview = onCall({ secrets: [RESEND_API_KEY] }, async request => {
+  // sign_off     Standard, or evidence of a Non-Standard's action accepted
+  // non_standard further action needed: signed copy goes out, link reopens
+  // return       can't be reviewed as it is (incomplete, wrong file): no result
+  const auditReview = onCall({ memory: '512MiB', secrets: [RESEND_API_KEY] }, async request => {
     await assertAdmin(request)
     const me = await caller(request)
+    const settings = await getSettings()
     const ref = auditRef(idArg(request.data?.auditId))
-    const signOff = request.data?.decision === 'sign_off'
-    if (!signOff && request.data?.decision !== 'return') throw new HttpsError('invalid-argument', 'Unknown decision')
-    const message = str(request.data?.message, 3000, 'The note')
-    if (!signOff && !message) throw new HttpsError('invalid-argument', 'Say what the centre needs to change')
+    const decision = request.data?.decision
+    if (!['sign_off', 'non_standard', 'return'].includes(decision)) throw new HttpsError('invalid-argument', 'Unknown decision')
+    const signers = (settings.signOffEmails ?? []).map(e => e.toLowerCase())
+    if (decision !== 'return' && signers.length && !signers.includes(String(request.auth.token?.email ?? me.email).toLowerCase())) {
+      throw new HttpsError('permission-denied', `Only ${signers.join(' or ')} can give the audit result. This can be changed in Settings.`)
+    }
+    const message = str(request.data?.message, 2000, 'The note')
+    if (decision !== 'sign_off' && !message) throw new HttpsError('invalid-argument', 'Say what the centre needs to do')
     const nextDue = request.data?.nextDue
-    if (signOff && !L.isDay(nextDue)) throw new HttpsError('invalid-argument', 'Enter the next audit’s due date')
+    if (decision === 'sign_off' && !L.isDay(nextDue)) throw new HttpsError('invalid-argument', 'Enter the next audit’s due date')
     const today = L.londonDay()
+
+    const before = (await ref.get()).data()
+    const assertReceived = a => {
+      if (a?.status !== 'received') throw new HttpsError('failed-precondition', 'This audit isn’t waiting for review. Refresh the page.')
+      if (decision === 'sign_off' && nextDue <= a.dueDate) throw new HttpsError('invalid-argument', 'The next due date must be after this one')
+    }
+    assertReceived(before)
+    // The first Non-Standard result stands; accepting the evidence is added to it
+    const closing = decision === 'sign_off' && before.result === 'non_standard'
+    const review = decision === 'return' ? null
+      : closing ? { ...before.review, acceptedBy: me.name, acceptedDay: today }
+      : { result: decision === 'sign_off' ? 'standard' : 'non_standard', by: me.name, day: today, ...(decision === 'non_standard' && { action: message }) }
+    // Made first: if the signed copy can't be produced, nothing is signed off
+    const made = review && await savePdf(ref.id, `${fileSafe(`Centre Audit signed copy - ${before.centreName} - ${today}`)}.pdf`, {
+      centreName: before.centreName, dueDate: before.dueDate, submittedBy: before.auditedBy, submittedDay: before.auditedDay,
+      form: before.form ?? null, review,
+    })
 
     const { audit, centre } = await db().runTransaction(async tx => {
       const a = (await tx.get(ref)).data()
-      if (a?.status !== 'received') throw new HttpsError('failed-precondition', 'This audit isn’t waiting for sign-off. Refresh the page.')
+      assertReceived(a)
       const c = (await tx.get(centreRef(a.centreId))).data()
-      if (signOff) {
-        if (nextDue <= a.dueDate) throw new HttpsError('invalid-argument', 'The next due date must be after this one')
-        tx.update(ref, { status: 'signed_off', signedOffBy: me.name, signedOffByUid: me.uid, signedOffAt: now(), signOffNote: message })
+      if (decision === 'sign_off') {
+        tx.update(ref, {
+          status: 'signed_off', result: review.result, review, signedCopy: made.file, signedOffBy: me.name, signedOffByUid: me.uid, signedOffAt: now(), signOffNote: message,
+          ...(a.signedCopy && { history: [...a.history, { files: [], signedCopy: a.signedCopy, submittedBy: a.auditedBy, submittedAt: a.submittedAt, returnNote: review.action, returnedBy: review.by, returnedAt: now() }] }),
+        })
         tx.update(centreRef(a.centreId), { currentAuditId: null, nextDue, lastSignedOffDay: today })
       } else {
         tx.update(ref, {
-          status: 'returned', returnNote: message, returnedDay: today, returnedBy: me.name, files: [], lastAlertDay: null,
-          history: [...a.history, { files: a.files, submittedBy: a.submittedBy, submittedAt: a.submittedAt, returnNote: message, returnedBy: me.name, returnedAt: now() }],
+          status: 'returned', returnNote: message, returnedDay: today, returnedBy: me.name, lastAlertDay: null,
+          // An incomplete online form keeps its attachments, so only what's
+          // wrong needs redoing
+          files: decision === 'return' && a.form && a.result !== 'non_standard' ? a.files.filter(f => !f.generated) : [],
+          ...(review && { result: 'non_standard', review, signedCopy: made.file }),
+          history: [...a.history, {
+            files: a.files, ...(a.signedCopy && { signedCopy: a.signedCopy }), submittedBy: a.submittedBy, submittedAt: a.submittedAt,
+            returnNote: message, returnedBy: me.name, returnedAt: now(),
+          }],
         })
       }
       return { audit: a, centre: c }
+    }).catch(async err => {
+      if (made) await bucket().file(made.file.path).delete({ ignoreNotFound: true })
+      throw err
     })
-    const settings = await getSettings()
-    const emailed = await sendToCentre(signOff ? 'signed_off' : 'returned', centre, audit, ref.id, today,
-      { message, nextDue, by: me.name, replyTo: settings.replyTo }, signOff ? {} : { lastEmailedDay: today })
+    const kind = decision === 'sign_off' ? 'signed_off' : decision === 'non_standard' || audit.result === 'non_standard' ? 'non_standard' : 'returned'
+    const emailed = await sendToCentre(kind, centre, audit, ref.id, today,
+      { message, nextDue, closed: closing, by: me.name, replyTo: settings.replyTo, ...(made && { pdf: made.pdf, pdfName: made.file.name }) },
+      decision === 'sign_off' ? {} : { lastEmailedDay: today })
     return { emailed }
   })
 
@@ -426,7 +530,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
   })
 
   return {
-    auditUploadInfo, auditUploadFile, auditRemoveFile, auditSubmit,
+    auditUploadInfo, auditUploadFile, auditRemoveFile, auditSaveDraft, auditSubmit,
     auditSendNow, auditUploadLink, auditFileUrl, auditReview, auditPreviewRun, auditDailyRun,
   }
 }

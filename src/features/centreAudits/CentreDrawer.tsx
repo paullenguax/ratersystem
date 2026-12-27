@@ -11,14 +11,15 @@ import { Textarea } from '@/components/ui/textarea'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { addYear, errorText, showDay, showSize, showTime, EMAIL_RE, type AuditCentre, type AuditFile, type CentreAudit } from './types'
 
+type Decision = 'sign_off' | 'non_standard' | 'return'
 const sendNowFn = httpsCallable<{ centreId: string; message?: string }, { to: string }>(functions, 'auditSendNow')
 const uploadLinkFn = httpsCallable<{ centreId: string }, { url: string }>(functions, 'auditUploadLink')
 const fileUrlFn = httpsCallable<{ auditId: string; fileId: string }, { url: string }>(functions, 'auditFileUrl')
-const reviewFn = httpsCallable<{ auditId: string; decision: 'sign_off' | 'return'; message: string; nextDue?: string }, { emailed: boolean }>(functions, 'auditReview')
+const reviewFn = httpsCallable<{ auditId: string; decision: Decision; message: string; nextDue?: string }, { emailed: boolean }>(functions, 'auditReview')
 
 const EMAIL_KIND: Record<string, string> = {
   request: 'Audit requested', reminder: 'Reminder', personal: 'Personal reminder',
-  received: 'Receipt confirmed', returned: 'Changes requested', signed_off: 'Sign-off confirmed',
+  received: 'Receipt confirmed', non_standard: 'Non-Standard: action requested', evidence: 'Evidence reminder', returned: 'Changes requested', signed_off: 'Sign-off confirmed',
 }
 
 interface Props { centre?: AuditCentre; audit?: CentreAudit; past: CentreAudit[]; onClose: () => void }
@@ -82,7 +83,7 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
 
   const fileList = (auditId: string, files: AuditFile[]) => (
     <ul className="space-y-1">
-      {files.map(f => (
+      {[...new Map(files.map(f => [f.id, f])).values()].map(f => (
         <li key={f.id}>
           <button type="button" onClick={() => openFile(auditId, f)} className="inline-flex items-center gap-1.5 text-left text-primary hover:underline">
             <FileText className="size-4 shrink-0" /> {f.name} <span className="text-xs text-muted-foreground">{showSize(f.size)}</span>
@@ -92,18 +93,20 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
     </ul>
   )
 
-  function review(decision: 'sign_off' | 'return') {
+  function review(decision: Decision) {
     if (!audit) return
-    if (decision === 'sign_off' && !confirm(`Sign off the audit for ${centre?.name}? The auditor will be emailed. This can’t be undone.`)) return
+    if (decision === 'sign_off' && !confirm(`Sign off the audit for ${centre?.name}? The auditor will be emailed the signed copy. This can’t be undone.`)) return
+    if (decision === 'non_standard' && !confirm(`Sign this audit as Non-Standard? The auditor will be emailed the signed copy and your note, and asked for evidence.`)) return
     run(async () => {
       const { data } = await reviewFn({ auditId: audit.id, decision, message: note.trim(), ...(decision === 'sign_off' && { nextDue }) })
       if (decision === 'sign_off') set({ nextDue })
       setNote('')
-      return `${decision === 'sign_off' ? 'Signed off' : 'Sent back to the centre'}.${data.emailed ? '' : ' The email to the auditor didn’t go, so let them know yourself.'}`
+      return `${decision === 'sign_off' ? 'Signed off' : decision === 'non_standard' ? 'Signed as Non-Standard' : 'Sent back to the centre'}.${data.emailed ? '' : ' The email to the auditor didn’t go, so let them know yourself.'}`
     })
   }
 
   const canSend = !!centre?.auditorEmail && !!centre.nextDue && centre.active && !dirty
+  const evidence = audit?.result === 'non_standard'
   const waiting = !audit || audit.status !== 'received'
 
   return (
@@ -115,32 +118,51 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
         {audit?.status === 'received' && (
           <Section title="Review and sign off">
             <p>Uploaded by <strong>{audit.submittedBy}</strong>, {showTime(audit.submittedAt)}. Due {showDay(audit.dueDate)}.</p>
+            {evidence && <p>Evidence of the action required: {audit.returnNote}</p>}
             {fileList(audit.id, audit.files)}
+            {!evidence && audit.form && (
+              <>
+                <p>Audit carried out {showDay(audit.form.auditDate)}. Declaration {audit.form.declaration}: {audit.form.declaration === 'A' ? 'all procedures met' : 'errors noted will be resolved before the next test day'}.</p>
+                {audit.exceptions?.length ? (
+                  <ul className="rounded-md border divide-y">
+                    {audit.exceptions.map(x => (
+                      <li key={x.id} className="px-3 py-2">
+                        <p><strong>{x.result === 'no' ? 'No' : 'N/A'}:</strong> {x.label}</p>
+                        <p className="text-muted-foreground">{x.comment}</p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p>Every question was answered Yes. Comments are in the form.</p>}
+              </>
+            )}
             <div className="space-y-1">
               <Label htmlFor="audit-note">Note</Label>
               <Textarea id="audit-note" value={note} onChange={e => setNote(e.target.value)} rows={3} />
-              <p className="text-xs text-muted-foreground">If you ask for changes, this is sent to the auditor. If you sign off, it’s kept on our record only.</p>
+              <p className="text-xs text-muted-foreground">Sent to the auditor unless you sign off, when it’s kept on our record only.</p>
             </div>
             <div className="space-y-1">
               <Label htmlFor="audit-next">Next audit due</Label>
               <Input id="audit-next" type="date" value={nextDue} onChange={e => setNextDue(e.target.value)} className="w-44" />
             </div>
-            <div className="flex gap-2">
-              <Button disabled={busy || !nextDue} onClick={() => review('sign_off')}>Sign off</Button>
-              <Button variant="outline" disabled={busy || !note.trim()} onClick={() => review('return')}>Ask for changes</Button>
+            <div className="flex gap-2 flex-wrap">
+              <Button disabled={busy || !nextDue} onClick={() => review('sign_off')}>{evidence ? 'Accept evidence and sign off' : 'Sign off as Standard'}</Button>
+              {!evidence && <Button variant="outline" disabled={busy || !note.trim()} onClick={() => review('non_standard')}>Sign as Non-Standard</Button>}
+              <Button variant="outline" disabled={busy || !note.trim()} onClick={() => review('return')}>{evidence ? 'Ask for more evidence' : 'Send back as incomplete'}</Button>
             </div>
+            {!evidence && <p className="text-xs text-muted-foreground">Non-Standard is a result: the centre must act and send evidence. Send back only if the form can’t be reviewed as it is.</p>}
           </Section>
         )}
 
         {centre && waiting && (
-          <Section title={audit ? 'Waiting for the audit' : 'This year’s audit'}>
+          <Section title={evidence ? 'Waiting for evidence' : audit ? 'Waiting for the audit' : 'This year’s audit'}>
             <p className="text-muted-foreground">
               {audit
                 ? audit.lastEmailedDay ? `Last emailed ${showDay(audit.lastEmailedDay)}.` : 'Nothing has been emailed yet.'
                 : centre.nextDue ? `Due ${showDay(centre.nextDue)}. It isn’t open yet; sending a request now opens it early.` : 'Set a due date below first.'}
             </p>
             {audit?.lastEmailError && <p className="text-destructive">{audit.lastEmailError}. Check the address below.</p>}
-            {audit?.status === 'returned' && <p>Changes requested by {audit.returnedBy}: {audit.returnNote}</p>}
+            {audit?.status === 'returned' && <p>{evidence ? 'Action required' : 'Changes requested'} by {audit.returnedBy}: {audit.returnNote}</p>}
+            {audit?.signedCopy && fileList(audit.id, [audit.signedCopy])}
             {personal === null ? (
               <div className="flex gap-2 flex-wrap">
                 <Button size="sm" disabled={busy || !canSend} onClick={() => confirm(`Email ${centre.auditorEmail} now?`) && run(async () => `Sent to ${(await sendNowFn({ centreId: centre.id })).data.to}`)}>
@@ -192,7 +214,7 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
             {audit.history.map((h, i) => (
               <div key={i} className="space-y-1">
                 <p>{h.submittedBy}, {showTime(h.submittedAt)}. {h.returnedBy} asked for: {h.returnNote}</p>
-                {fileList(audit.id, h.files)}
+                {fileList(audit.id, h.signedCopy ? [...h.files, h.signedCopy] : h.files)}
               </div>
             ))}
           </Section>
@@ -208,8 +230,8 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
           <Section title="Signed-off audits">
             {past.map(a => (
               <div key={a.id} className="space-y-1">
-                <p>Due {showDay(a.dueDate)}. Signed off by {a.signedOffBy}, {showTime(a.signedOffAt)}.{a.signOffNote ? ` Note: ${a.signOffNote}` : ''}</p>
-                {fileList(a.id, a.files)}
+                <p>Due {showDay(a.dueDate)}. {a.result === 'non_standard' ? 'Non-Standard, action completed' : 'Standard'}. Signed off by {a.signedOffBy}, {showTime(a.signedOffAt)}.{a.signOffNote ? ` Note: ${a.signOffNote}` : ''}</p>
+                {fileList(a.id, [...(a.signedCopy ? [a.signedCopy] : []), ...a.files, ...a.history.flatMap(h => h.files)])}
               </div>
             ))}
           </Section>

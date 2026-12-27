@@ -15,6 +15,17 @@ export interface AuditCentre {
   lastSignedOffDay?: string
 }
 
+export interface AuditForm {
+  auditDate: string
+  declaration: 'A' | 'B' | null
+  answers: Record<string, { result: 'yes' | 'no' | 'na' | null; comment: string }>
+}
+// Sent by the functions: the wording lives in functions/auditForm.js
+export interface FormDefinition {
+  sections: { id: string; title: string; items: { id: string; no: number; label: string; help: string }[] }[]
+  declarations: { A: string; B: string }
+}
+
 export interface AuditFile { id: string; name: string; size: number }
 
 export interface CentreAudit {
@@ -24,17 +35,23 @@ export interface CentreAudit {
   dueDate: string
   status: 'requested' | 'received' | 'returned' | 'signed_off'
   files: AuditFile[]
+  // Set when the form was filled in online
+  form?: AuditForm | null
+  exceptions?: { id: string; label: string; section: string; result: 'no' | 'na'; comment: string }[] | null
+  result?: 'standard' | 'non_standard'
+  signedCopy?: AuditFile
   submittedBy?: string
   submittedAt?: Timestamp
   returnNote?: string
   returnedBy?: string
+  returnedDay?: string
   signedOffBy?: string
   signedOffAt?: Timestamp
   signOffNote?: string
   lastEmailError?: string | null
   lastEmailedDay?: string
   emailLog: { kind: string; to: string; at: Timestamp; by?: string }[]
-  history: { files: AuditFile[]; submittedBy: string; submittedAt: Timestamp; returnNote: string; returnedBy: string; returnedAt: Timestamp }[]
+  history: { files: AuditFile[]; signedCopy?: AuditFile; submittedBy: string; submittedAt: Timestamp; returnNote: string; returnedBy: string; returnedAt: Timestamp }[]
 }
 
 export interface AuditSettings {
@@ -42,6 +59,7 @@ export interface AuditSettings {
   reminderDays: number[]
   escalateAfterDays: number
   signOffWithinDays: number
+  signOffEmails: string[]
   alertEmails: string[]
   replyTo: string
   form?: { path: string; name: string } | null
@@ -52,17 +70,19 @@ export const DEFAULT_SETTINGS: AuditSettings = {
   remindersOn: false,
   reminderDays: [-30, -14, -3, 7, 14],
   escalateAfterDays: 21,
-  signOffWithinDays: 5,
+  signOffWithinDays: 3,
+  signOffEmails: ['paul@lenguax.com'],
   alertEmails: [],
   replyTo: '',
 }
 
-export type CentreState = 'chase' | 'overdue' | 'sign_off' | 'returned' | 'due' | 'incomplete' | 'signed_off' | 'not_due' | 'inactive'
+export type CentreState = 'chase' | 'overdue' | 'sign_off' | 'action' | 'returned' | 'due' | 'incomplete' | 'signed_off' | 'not_due' | 'inactive'
 
 export const STATE_INFO: Record<CentreState, { label: string; className: string }> = {
   chase:      { label: 'Needs personal reminder', className: 'text-red-800 bg-red-50 border-red-200' },
   overdue:    { label: 'Overdue',                 className: 'text-red-800 bg-red-50 border-red-200' },
   sign_off:   { label: 'Awaiting sign-off',       className: 'text-blue-800 bg-blue-50 border-blue-200' },
+  action:     { label: 'Non-Standard: action needed', className: 'text-red-800 bg-red-50 border-red-200' },
   returned:   { label: 'Changes requested',       className: 'text-amber-800 bg-amber-50 border-amber-200' },
   due:        { label: 'Requested',               className: 'text-amber-800 bg-amber-50 border-amber-200' },
   incomplete: { label: 'Details missing',         className: 'text-amber-800 bg-amber-50 border-amber-200' },
@@ -81,6 +101,9 @@ export function centreState(c: AuditCentre, audit: CentreAudit | undefined, sett
   if (!c.active) return 'inactive'
   if (audit?.status === 'received') return 'sign_off'
   if (!c.nextDue || !c.auditorEmail) return 'incomplete'
+  if (audit?.status === 'returned' && audit.result === 'non_standard') {
+    return audit.returnedDay && daysPast(audit.returnedDay, today) >= settings.escalateAfterDays ? 'chase' : 'action'
+  }
   const late = daysPast(c.nextDue, today)
   if (late >= settings.escalateAfterDays) return 'chase'
   if (late > 0) return 'overdue'

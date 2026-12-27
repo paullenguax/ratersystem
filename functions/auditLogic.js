@@ -10,8 +10,11 @@ const DEFAULTS = {
   reminderDays: [-30, -14, -3, 7, 14],
   // Days overdue before the team is told a personal reminder is needed
   escalateAfterDays: 21,
-  // Days a received audit can wait for sign-off before the team is nudged
-  signOffWithinDays: 5,
+  // Days a received audit can wait for sign-off before the team is nudged.
+  // The form promises the signed copy back within 5 days, so nudge before that
+  signOffWithinDays: 3,
+  // Who can give the Standard / Non-Standard result. Empty = any admin
+  signOffEmails: ['paul@lenguax.com'],
   alertEmails: [],
   replyTo: '',
 }
@@ -75,6 +78,18 @@ function planCentre(centre, audit, settings, today) {
 
   if (!centre.auditorEmail) {
     if (alertDue) plan.alert = 'no_email'
+    return plan
+  }
+
+  // A Non-Standard result: the audit itself is in, and what's outstanding is
+  // evidence, so this counts from the result and not from the due date
+  if (audit?.status === 'returned' && audit.result === 'non_standard') {
+    const waited = diffDays(today, audit.returnedDay)
+    if (waited >= settings.escalateAfterDays) {
+      if (alertDue) plan.alert = 'chase_evidence'
+    } else if (!centre.remindersPaused && diffDays(today, audit.lastEmailedDay ?? audit.returnedDay) >= REPEAT_ALERT_DAYS) {
+      plan.email = 'evidence'
+    }
     return plan
   }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { httpsCallable } from 'firebase/functions'
 import { Download, FileText, X } from 'lucide-react'
@@ -6,20 +6,25 @@ import { functions } from '@/lib/firebase'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { errorText, showDay, showSize, type AuditFile, type CentreAudit } from './types'
+import { AuditFormFields } from './AuditFormFields'
+import { errorText, showDay, showSize, type AuditFile, type AuditForm, type CentreAudit, type FormDefinition } from './types'
 
 // Public page, reached from the private link in a centre's audit email. It
 // never touches Firestore: everything goes through functions that check the
 // link's token.
 interface Info {
-  centreName: string; dueDate: string; status: CentreAudit['status']; returnNote: string
-  files: AuditFile[]; formUrl: string | null; formName: string | null
+  centreName: string; dueDate: string; status: CentreAudit['status']; returnNote: string; evidenceOnly: boolean
+  files: AuditFile[]; form: FormDefinition; draft: AuditForm | null; formUrl: string | null; formName: string | null
 }
 type Link = { auditId: string; token: string }
+type Mode = 'form' | 'upload'
 const infoFn = httpsCallable<Link, Info>(functions, 'auditUploadInfo')
 const uploadFn = httpsCallable<Link & { name: string; data: string }, AuditFile>(functions, 'auditUploadFile', { timeout: 120000 })
 const removeFn = httpsCallable<Link & { fileId: string }, unknown>(functions, 'auditRemoveFile')
-const submitFn = httpsCallable<Link & { submittedBy: string }, { confirmed: boolean }>(functions, 'auditSubmit')
+const saveDraftFn = httpsCallable<Link & { form: AuditForm }, unknown>(functions, 'auditSaveDraft')
+const submitFn = httpsCallable<Link & { submittedBy: string; mode: Mode; form?: AuditForm; signed?: boolean }, { confirmed: boolean }>(functions, 'auditSubmit')
+
+const EMPTY: AuditForm = { auditDate: '', declaration: null, answers: {} }
 
 const readBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   const r = new FileReader()
@@ -31,14 +36,44 @@ const readBase64 = (file: File) => new Promise<string>((resolve, reject) => {
 export function AuditUploadPage() {
   const { auditId = '', token = '' } = useParams()
   const [info, setInfo] = useState<Info | null>(null)
+  const [mode, setMode] = useState<Mode>('form')
+  const [form, setForm] = useState<AuditForm>(EMPTY)
+  const [saved, setSaved] = useState<'saved' | 'saving' | 'failed' | ''>('')
+  const [showMissing, setShowMissing] = useState(false)
   const [name, setName] = useState('')
+  const [signed, setSigned] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [done, setDone] = useState<{ confirmed: boolean } | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const saving = useRef<Promise<unknown>>(Promise.resolve())
 
   useEffect(() => {
-    infoFn({ auditId, token }).then(r => setInfo(r.data)).catch(e => setError(errorText(e)))
+    infoFn({ auditId, token }).then(({ data }) => {
+      setInfo(data)
+      if (data.draft) setForm({ ...EMPTY, ...data.draft })
+    }).catch(e => setError(errorText(e)))
+    return () => clearTimeout(timer.current)
   }, [auditId, token])
+
+  // Leaving with answers not saved yet: let the browser ask first
+  useEffect(() => {
+    if (saved !== 'saving' && saved !== 'failed') return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [saved])
+
+  function change(next: AuditForm) {
+    setForm(next)
+    setSaved('saving')
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      // One at a time, so an older save can't land on top of a newer one
+      saving.current = saving.current.then(() => saveDraftFn({ auditId, token, form: next }))
+        .then(() => setSaved('saved'), () => setSaved('failed'))
+    }, 1200)
+  }
 
   async function addFiles(files: File[]) {
     setError('')
@@ -65,22 +100,33 @@ export function AuditUploadPage() {
     setBusy('')
   }
 
-  async function submit() {
+  async function submit(asForm: boolean) {
     setError('')
     setBusy('Sending…')
-    try { setDone((await submitFn({ auditId, token, submittedBy: name.trim() })).data) }
-    catch (e) { setError(errorText(e)) }
+    clearTimeout(timer.current)
+    await saving.current
+    try {
+      setDone((await submitFn({ auditId, token, submittedBy: name.trim(), mode: asForm ? 'form' : 'upload', ...(asForm && { form, signed }) })).data)
+      setSaved('')
+    } catch (e) {
+      setError(errorText(e))
+      if (asForm) {
+        change(form) // the pending save was cancelled above
+        setShowMissing(true)
+        setTimeout(() => document.querySelector('[data-missing]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+      }
+    }
     setBusy('')
   }
 
   const page = (children: ReactNode) => (
-    <div className="min-h-screen bg-[#f5f7f9] flex flex-col items-center p-6 sm:pt-16">
-      <main className="w-full max-w-lg space-y-6">
+    <div className="min-h-screen bg-[#f5f7f9] flex flex-col items-center p-4 sm:p-6 sm:pt-12">
+      <main className="w-full max-w-2xl space-y-6">
         <div className="text-center space-y-1">
           <p className="text-2xl font-semibold text-[#00528C]">Lenguax</p>
           <h1 className="text-sm text-muted-foreground">Annual centre audit</h1>
         </div>
-        <div className="bg-white rounded-lg border shadow-sm p-6 space-y-5">{children}</div>
+        <div className="bg-white rounded-lg border shadow-sm p-5 sm:p-6 space-y-6">{children}</div>
       </main>
     </div>
   )
@@ -88,12 +134,16 @@ export function AuditUploadPage() {
   if (!info) return page(error ? <p role="alert">{error}</p> : <p className="text-muted-foreground">Loading…</p>)
   if (done || info.status === 'received') return page(
     <div className="space-y-2" role="status">
-      <h2 className="text-lg font-semibold">Audit received</h2>
-      <p>Thank you. We have the audit for {info.centreName} and will email you once it has been signed off.</p>
+      <h2 className="text-lg font-semibold">{info.evidenceOnly ? 'Evidence received' : 'Audit received'}</h2>
+      <p>Thank you. We’ll review it and email the result for {info.centreName} within 5 days.</p>
       {done?.confirmed && <p className="text-muted-foreground">We’ve also emailed a confirmation to the Local Auditor.</p>}
     </div>
   )
   if (info.status === 'signed_off') return page(<p>The audit for {info.centreName} has been signed off. There’s nothing more to do.</p>)
+
+  const online = !info.evidenceOnly && mode === 'form'
+  const items = info.form.sections.flatMap(s => s.items)
+  const answered = items.filter(i => form.answers[i.id]?.result).length
 
   return page(
     <>
@@ -103,18 +153,36 @@ export function AuditUploadPage() {
       </div>
       {info.returnNote && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-          <p className="font-medium">Changes needed</p>
+          <p className="font-medium">{info.evidenceOnly ? 'Action required' : 'Changes needed'}</p>
           <p className="whitespace-pre-wrap">{info.returnNote}</p>
-          <p className="mt-1">Please upload the complete audit again.</p>
+          {info.evidenceOnly && <p className="mt-1">Upload evidence that this has been done before your next test day. You don’t need to repeat the audit.</p>}
         </div>
       )}
-      {info.formUrl && (
+      {!info.evidenceOnly && (
+        <div className="grid grid-cols-2 rounded-md border overflow-hidden text-sm" role="group" aria-label="How to send the audit">
+          {([['form', 'Fill in online'], ['upload', 'Upload a completed form']] as const).map(([m, label]) => (
+            <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setError('') }} className={`px-3 py-2.5 ${mode === m ? 'bg-[#00528C] text-white font-medium' : 'hover:bg-muted'}`}>{label}</button>
+          ))}
+        </div>
+      )}
+      {online && (
+        <>
+          <div className="sticky top-0 z-10 -mx-5 sm:-mx-6 flex justify-between gap-3 border-b bg-white px-5 sm:px-6 py-2 text-sm">
+            <span>{answered} of {items.length} answered</span>
+            <span role="status" className={saved === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>
+              {saved === 'saving' ? 'Saving…' : saved === 'saved' ? 'Saved. You can finish later with the same link' : saved === 'failed' ? 'Not saved. Check your connection' : 'Answers save as you go'}
+            </span>
+          </div>
+          <AuditFormFields definition={info.form} form={form} showMissing={showMissing} onChange={change} />
+        </>
+      )}
+      {!online && !info.evidenceOnly && info.formUrl && (
         <a href={info.formUrl} className="inline-flex items-center gap-1.5 text-sm text-[#00528C] underline">
           <Download className="size-4" /> Download the blank form ({info.formName})
         </a>
       )}
       <div className="space-y-2">
-        <Label htmlFor="audit-files">Completed audit</Label>
+        <Label htmlFor="audit-files">{info.evidenceOnly ? 'Evidence' : online ? 'Health & Safety policy, and anything else you want to attach' : 'Completed form, signed, and your Health & Safety policy'}</Label>
         <Input
           id="audit-files" type="file" multiple disabled={!!busy} accept=".pdf,.doc,.docx,.xlsx,.jpg,.jpeg,.png"
           onChange={e => { const files = [...(e.target.files ?? [])]; e.target.value = ''; addFiles(files) }}
@@ -134,11 +202,19 @@ export function AuditUploadPage() {
         )}
       </div>
       <div className="space-y-1">
-        <Label htmlFor="audit-by">Your name</Label>
+        <Label htmlFor="audit-by">{info.evidenceOnly ? 'Your name' : 'Local Auditor’s full name'}</Label>
         <Input id="audit-by" value={name} maxLength={120} autoComplete="name" onChange={e => setName(e.target.value)} />
       </div>
+      {online && (
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1" checked={signed} onChange={e => setSigned(e.target.checked)} />
+          <span>I carried out this audit, and I’m signing the form electronically.</span>
+        </label>
+      )}
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-      <Button className="w-full" disabled={!!busy || !info.files.length || !name.trim()} onClick={submit}>{busy || 'Send audit to Lenguax'}</Button>
+      <Button className="w-full" disabled={!!busy || !name.trim() || (online ? !signed : !info.files.length)} onClick={() => submit(online)}>
+        {busy || (info.evidenceOnly ? 'Send evidence' : online ? 'Sign and send' : 'Send audit to Lenguax')}
+      </Button>
     </>
   )
 }

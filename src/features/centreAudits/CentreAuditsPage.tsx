@@ -31,7 +31,7 @@ async function fetchAll() {
 const GROUPS: { key: string; label: string; states: CentreState[] }[] = [
   { key: 'sign_off', label: 'Awaiting sign-off', states: ['sign_off'] },
   { key: 'chase', label: 'Need a personal reminder', states: ['chase'] },
-  { key: 'outstanding', label: 'Outstanding', states: ['chase', 'overdue', 'returned', 'due', 'incomplete'] },
+  { key: 'outstanding', label: 'Outstanding', states: ['chase', 'overdue', 'action', 'returned', 'due', 'incomplete'] },
   { key: 'signed_off', label: 'Signed off', states: ['signed_off'] },
 ]
 const ORDER = Object.keys(STATE_INFO) as CentreState[]
@@ -135,7 +135,7 @@ export function CentreAuditsPage() {
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {showDay(centre.nextDue)}
-                      {(state === 'chase' || state === 'overdue') && <div className="text-xs text-destructive">{late} day{late === 1 ? '' : 's'} late</div>}
+                      {(state === 'chase' || state === 'overdue') && late > 0 && audit?.result !== 'non_standard' && <div className="text-xs text-destructive">{late} day{late === 1 ? '' : 's'} late</div>}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">{showDay(audit?.lastEmailedDay)}</TableCell>
                     <TableCell className="whitespace-nowrap">{showDay(centre.lastSignedOffDay)}</TableCell>

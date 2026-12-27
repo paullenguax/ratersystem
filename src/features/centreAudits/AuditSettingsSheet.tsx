@@ -19,6 +19,7 @@ export function AuditSettingsSheet({ settings, onClose }: { settings: AuditSetti
   const [after, setAfter] = useState(settings.reminderDays.filter(d => d > 0).join(', '))
   const [escalate, setEscalate] = useState(String(settings.escalateAfterDays))
   const [signOff, setSignOff] = useState(String(settings.signOffWithinDays))
+  const [signers, setSigners] = useState(settings.signOffEmails.join(', '))
   const [alerts, setAlerts] = useState(settings.alertEmails.join(', '))
   const [replyTo, setReplyTo] = useState(settings.replyTo)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -55,8 +56,9 @@ export function AuditSettingsSheet({ settings, onClose }: { settings: AuditSetti
     const [signOffWithinDays] = days(signOff)
     if (escalateAfterDays === undefined || signOffWithinDays === undefined) throw new Error('Fill in both alert times')
     const alertEmails = list(alerts)
-    for (const e of [...alertEmails, ...(replyTo.trim() ? [replyTo.trim()] : [])]) if (!EMAIL_RE.test(e)) throw new Error(`${e} isn’t a valid email address`)
-    await store({ reminderDays, escalateAfterDays, signOffWithinDays, alertEmails, replyTo: replyTo.trim() })
+    const signOffEmails = list(signers).map(e => e.toLowerCase())
+    for (const e of [...alertEmails, ...signOffEmails, ...(replyTo.trim() ? [replyTo.trim()] : [])]) if (!EMAIL_RE.test(e)) throw new Error(`${e} isn’t a valid email address`)
+    await store({ reminderDays, escalateAfterDays, signOffWithinDays, signOffEmails, alertEmails, replyTo: replyTo.trim() })
     setPreview(null)
     return 'Settings saved'
   })
@@ -85,7 +87,8 @@ export function AuditSettingsSheet({ settings, onClose }: { settings: AuditSetti
         {field('set-before', 'Email centres this many days before the due date', before, setBefore, 'The first of these opens the year’s audit and sends the request.')}
         {field('set-after', 'Then this many days after it', after, setAfter)}
         {field('set-escalate', 'Tell us a personal reminder is needed after this many days overdue', escalate, setEscalate)}
-        {field('set-signoff', 'Remind us to sign off after this many days', signOff, setSignOff)}
+        {field('set-signoff', 'Remind us to sign off after this many days', signOff, setSignOff, 'The form promises centres their signed copy within 5 days.')}
+        {field('set-signers', 'Who can give the audit result', signers, setSigners, 'Their RaterSystem sign-in address. If empty, any admin can.')}
         {field('set-alerts', 'Who gets our alerts', alerts, setAlerts, 'Separate addresses with commas. If empty, paul@lenguax.com.')}
         {field('set-reply', 'Centres’ replies go to', replyTo, setReplyTo, 'If empty, paul@lenguax.com.')}
         <div><Button onClick={save} disabled={!!busy}>{busy === 'save' ? 'Saving…' : 'Save settings'}</Button></div>
