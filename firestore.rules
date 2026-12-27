@@ -339,6 +339,23 @@ service cloud.firestore {
       allow write: if notActingAs() && (isAdmin());
     }
 
+    // ── centre audits ─────────────────────────────────────────────────────────
+    // audit_centres is the register, edited by admins. centre_audits holds one
+    // doc per centre per year, with its upload token: written only by the
+    // functions in audits.js, so a sign-off can't be edited by hand.
+    // Settings are in config/audits, covered by the config rule above.
+
+    match /audit_centres/{centreId} {
+      allow read: if isAdmin();
+      allow create, update: if notActingAs() && (isAdmin());
+      allow delete: if false; // set active: false, to keep the history
+    }
+
+    match /centre_audits/{auditId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     // ── pronunciation_config ──────────────────────────────────────────────────
     // Language on/off status for the public pronunciation charts
     // (lenguax.com/pronunciation). The public site reads it without signing in;

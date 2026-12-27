@@ -2265,3 +2265,7 @@ exports.reissueRecordingTokens = onCall({ timeoutSeconds: 540 }, async (request)
   }
   return { dryRun, reissued, foreign, missing, noUrl, failures: failures.slice(0, 20), failureCount: failures.length }
 })
+
+// ── Centre audits (2026-12-27) ──────────────────────────────────────────────
+// Annual audit reminders, uploads and sign-off — see audits.js
+Object.assign(exports, require('./audits')({ sendResendEmail, assertAdmin, RESEND_API_KEY }))

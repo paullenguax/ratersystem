@@ -107,6 +107,16 @@ service firebase.storage {
       allow write: if notActingAs() && (isAdmin() || (isSignedIn() && request.auth.token.trainer == true));
     }
 
+    // ── audit-form ───────────────────────────────────────────────────────────
+    // The blank audit form, offered on the centre upload page through a
+    // short-lived signed link. Submitted audits (centre-audits/) have no rule:
+    // only the functions in audits.js read or write them.
+
+    match /audit-form/{fileName} {
+      allow read: if isAdmin();
+      allow write: if notActingAs() && (isAdmin());
+    }
+
     // ── default deny ─────────────────────────────────────────────────────────
 
     match /{allPaths=**} {

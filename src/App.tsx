@@ -64,6 +64,8 @@ import { BenchmarkPage } from '@/features/benchmark/BenchmarkPage'
 import { AccentCoursePage } from '@/features/accentCourse/AccentCoursePage'
 import { PracticePage } from '@/features/practice/PracticePage'
 import { PracticeScorePage } from '@/features/practice/PracticeScorePage'
+import { CentreAuditsPage } from '@/features/centreAudits/CentreAuditsPage'
+import { AuditUploadPage } from '@/features/centreAudits/AuditUploadPage'
 
 const queryClient = new QueryClient()
 
@@ -78,6 +80,7 @@ export default function App() {
               <Route path="/take-test" element={<TakeTestPage />} />
               <Route path="/validate/:certNumber" element={<ValidatePage />} />
               <Route path="/validate" element={<ValidatePage />} />
+              <Route path="/audit-upload/:auditId/:token" element={<AuditUploadPage />} />
               <Route path="/auth/canvas/callback" element={<CanvasCallbackPage />} />
               <Route path="/act-as" element={<ActAsPage />} />
               <Route path="/practice/:code" element={<PracticeScorePage />} />
@@ -127,6 +130,7 @@ export default function App() {
                 <Route path="reports"          element={<ProtectedRoute allowedRoles={['admin']}><ReportsPage /></ProtectedRoute>} />
                 <Route path="feedback-report" element={<ProtectedRoute allowedRoles={['admin', 'senior_rater']}><FeedbackReportPage /></ProtectedRoute>} />
                 <Route path="certificates"   element={<ProtectedRoute allowedRoles={['admin']}><CertificatesPage /></ProtectedRoute>} />
+                <Route path="centre-audits" element={<ProtectedRoute allowedRoles={['admin']}><CentreAuditsPage /></ProtectedRoute>} />
                 <Route path="official-forms" element={<ProtectedRoute allowedRoles={['admin']}><OfficialFormsPage /></ProtectedRoute>} />
                 <Route path="benchmark"   element={<ProtectedRoute allowedRoles={['admin']}><BenchmarkPage /></ProtectedRoute>} />
                 <Route path="accent-course" element={<ProtectedRoute allowedRoles={['admin']}><AccentCoursePage /></ProtectedRoute>} />

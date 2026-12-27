@@ -37,6 +37,7 @@ Manages the full workflow of ICAO English rating: assigning tests to raters, ent
 | Feedback | ✓ | ✓ | | |
 | Certificates | ✓ | | | |
 | Official Forms | ✓ | | | |
+| Centre Audits | ✓ | | | |
 | Benchmark | ✓ | | | |
 | Accent Course (`/accent-course`: shows the Accent Course editor running on this computer at `localhost:5180`, or the private preview at `lenguax.com/accent-preview/`; no data here) | ✓ | | | |
 | Practice Sessions (trainers start them from Teach) | ✓ | | | |
@@ -58,6 +59,7 @@ Role is determined by the `people` Firestore collection — the doc ID **must** 
 | `standardization_scores` | Same shape as `scores` plus a `comments` field (≤250 chars), kept in a separate collection so standardization results never mix with rater-course scores — see "Standardization" below |
 | `certificates` | Lenguax cert records (L-prefix numbers); `sharePointItemId`/`shareLink`/`shareLinkExpiresAt` hold the per-candidate anonymous SharePoint view link, when one has been issued. `raterId`/`sessionName` are set only on certificates issued from the Reports page (the rater and event it was issued for) |
 | `certificateShareLinkLog` | Append-only audit trail of anonymous share links issued for certificates (candidate, cert number, link, expiry, issuer, timestamp) — admin read/write only |
+| `audit_centres` / `centre_audits` | Register of test centres and one audit per centre per year (status, files, email log, sign-off). `centre_audits` is written only by functions. Settings in `config/audits` — see "Centre audits" below |
 | `official_forms` | CAA 5012 and DGAC 87i records |
 | `cert_config/templates` | Storage URL overrides per cert type |
 | `benchmark_items` | MCQ items for Benchmark Check — vocabulary/structure/comprehension constructs, reading/listening modalities |
@@ -1629,6 +1631,21 @@ Like Canvas's "Act as": People → open a person → **View as {name}** opens a 
 - `AuthContext.actingAsBy` drives an amber banner in `AppShell` and a "Viewing as …" tab title.
 - `actAsLog`: one entry per use (admin, person, role, time); admin read, server write only.
 
+## Centre audits (2026-12-27)
+
+`/centre-audits` (admin) and `/audit-upload/:auditId/:token` (public, no login). How to use it: `docs/manual/centre-audits.md`.
+
+- **Code:** `src/features/centreAudits/`, `functions/audits.js` (everything that writes), `functions/auditLogic.js` (when to email or alert; no Firebase). Tests: `node --test` in `functions/`.
+- **Cycle:** `requested` → `received` → `signed_off`, or `returned` and back to `received`. `audit_centres.currentAuditId` is the open audit. Sign-off clears it and moves `nextDue` on a year.
+- **Daily run:** `auditDailyRun`, 08:00 Europe/London, the project's first scheduled function. Does nothing until `config/audits.remindersOn` is true. A failed email is retried the next day; missed days produce one email, not several. `auditPreviewRun` is the same code with nothing sent or saved.
+- **Uploads:** go through `auditUploadFile`, which checks the link's token, the size (15 MB) and the content type, then saves to Storage `centre-audits/`. There's no client access to that path; admins download through 15-minute signed links.
+- **Deploying:** functions and rules aren't deployed by the GitHub Action. Deploy these **before** merging:
+  `firebase deploy --only firestore:rules,storage,functions:auditUploadInfo,functions:auditUploadFile,functions:auditRemoveFile,functions:auditSubmit,functions:auditSendNow,functions:auditUploadLink,functions:auditFileUrl,functions:auditReview,functions:auditPreviewRun,functions:auditDailyRun`
+  The CLI may ask to enable the Cloud Scheduler API the first time.
+- **Not built:** the annual Oversight Report.
+
 ## Last updated
+
+2026-12-27 (Centre audits)
 
 2026-12-21 (View as; Canvas courses can be excluded from /take-test with the "Certification exam" tick box; resits win /take-test's section choice)

@@ -1,0 +1,220 @@
+import { useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { httpsCallable } from 'firebase/functions'
+import { FileText } from 'lucide-react'
+import { db, functions } from '@/lib/firebase'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { addYear, errorText, showDay, showSize, showTime, EMAIL_RE, type AuditCentre, type AuditFile, type CentreAudit } from './types'
+
+const sendNowFn = httpsCallable<{ centreId: string; message?: string }, { to: string }>(functions, 'auditSendNow')
+const uploadLinkFn = httpsCallable<{ centreId: string }, { url: string }>(functions, 'auditUploadLink')
+const fileUrlFn = httpsCallable<{ auditId: string; fileId: string }, { url: string }>(functions, 'auditFileUrl')
+const reviewFn = httpsCallable<{ auditId: string; decision: 'sign_off' | 'return'; message: string; nextDue?: string }, { emailed: boolean }>(functions, 'auditReview')
+
+const EMAIL_KIND: Record<string, string> = {
+  request: 'Audit requested', reminder: 'Reminder', personal: 'Personal reminder',
+  received: 'Receipt confirmed', returned: 'Changes requested', signed_off: 'Sign-off confirmed',
+}
+
+interface Props { centre?: AuditCentre; audit?: CentreAudit; past: CentreAudit[]; onClose: () => void }
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="space-y-3 border-t pt-4"><h3 className="font-medium">{title}</h3>{children}</section>
+}
+
+export function CentreDrawer({ centre, audit, past, onClose }: Props) {
+  const queryClient = useQueryClient()
+  const [form, setForm] = useState({
+    name: centre?.name ?? '', auditorName: centre?.auditorName ?? '', auditorEmail: centre?.auditorEmail ?? '',
+    ccEmail: centre?.ccEmail ?? '', nextDue: centre?.nextDue ?? '', notes: centre?.notes ?? '',
+    active: centre?.active ?? true, remindersPaused: centre?.remindersPaused ?? false,
+  })
+  const [personal, setPersonal] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const [nextDue, setNextDue] = useState(audit ? addYear(audit.dueDate) : '')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }))
+  const dirty = !!centre && (Object.keys(form) as (keyof typeof form)[]).some(k => form[k] !== (centre[k] ?? (typeof form[k] === 'boolean' ? false : '')))
+
+  async function run(action: () => Promise<string>) {
+    setBusy(true)
+    setMessage(null)
+    try {
+      const text = await action()
+      await queryClient.invalidateQueries({ queryKey: ['centre-audits'] })
+      setMessage({ ok: true, text })
+    } catch (e) {
+      setMessage({ ok: false, text: errorText(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function save() {
+    const payload = { ...form, name: form.name.trim(), auditorName: form.auditorName.trim(), auditorEmail: form.auditorEmail.trim().toLowerCase(), ccEmail: form.ccEmail.trim().toLowerCase(), notes: form.notes.trim() }
+    if (!payload.name) return setMessage({ ok: false, text: 'Enter the centre’s name' })
+    for (const e of [payload.auditorEmail, payload.ccEmail]) {
+      if (e && !EMAIL_RE.test(e)) return setMessage({ ok: false, text: `${e} isn’t a valid email address` })
+    }
+    await run(async () => {
+      if (centre) await updateDoc(doc(db, 'audit_centres', centre.id), payload)
+      else await addDoc(collection(db, 'audit_centres'), { ...payload, currentAuditId: null, createdAt: serverTimestamp() })
+      if (!centre) onClose()
+      else setForm(payload)
+      return 'Saved'
+    })
+  }
+
+  async function openFile(auditId: string, file: AuditFile) {
+    setMessage(null)
+    try {
+      window.location.assign((await fileUrlFn({ auditId, fileId: file.id })).data.url)
+    } catch (e) {
+      setMessage({ ok: false, text: errorText(e) })
+    }
+  }
+
+  const fileList = (auditId: string, files: AuditFile[]) => (
+    <ul className="space-y-1">
+      {files.map(f => (
+        <li key={f.id}>
+          <button type="button" onClick={() => openFile(auditId, f)} className="inline-flex items-center gap-1.5 text-left text-primary hover:underline">
+            <FileText className="size-4 shrink-0" /> {f.name} <span className="text-xs text-muted-foreground">{showSize(f.size)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+
+  function review(decision: 'sign_off' | 'return') {
+    if (!audit) return
+    if (decision === 'sign_off' && !confirm(`Sign off the audit for ${centre?.name}? The auditor will be emailed. This can’t be undone.`)) return
+    run(async () => {
+      const { data } = await reviewFn({ auditId: audit.id, decision, message: note.trim(), ...(decision === 'sign_off' && { nextDue }) })
+      if (decision === 'sign_off') set({ nextDue })
+      setNote('')
+      return `${decision === 'sign_off' ? 'Signed off' : 'Sent back to the centre'}.${data.emailed ? '' : ' The email to the auditor didn’t go, so let them know yourself.'}`
+    })
+  }
+
+  const canSend = !!centre?.auditorEmail && !!centre.nextDue && centre.active && !dirty
+  const waiting = !audit || audit.status !== 'received'
+
+  return (
+    <Sheet open onOpenChange={v => !v && onClose()}>
+      <SheetContent className="w-full sm:max-w-lg overflow-y-auto p-6">
+        <SheetHeader className="p-0"><SheetTitle>{centre?.name ?? 'Add centre'}</SheetTitle></SheetHeader>
+        {message && <p role="status" className={`rounded-md border px-3 py-2 ${message.ok ? 'border-teal-200 bg-teal-50 text-teal-900' : 'border-red-200 bg-red-50 text-red-900'}`}>{message.text}</p>}
+
+        {audit?.status === 'received' && (
+          <Section title="Review and sign off">
+            <p>Uploaded by <strong>{audit.submittedBy}</strong>, {showTime(audit.submittedAt)}. Due {showDay(audit.dueDate)}.</p>
+            {fileList(audit.id, audit.files)}
+            <div className="space-y-1">
+              <Label htmlFor="audit-note">Note</Label>
+              <Textarea id="audit-note" value={note} onChange={e => setNote(e.target.value)} rows={3} />
+              <p className="text-xs text-muted-foreground">If you ask for changes, this is sent to the auditor. If you sign off, it’s kept on our record only.</p>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="audit-next">Next audit due</Label>
+              <Input id="audit-next" type="date" value={nextDue} onChange={e => setNextDue(e.target.value)} className="w-44" />
+            </div>
+            <div className="flex gap-2">
+              <Button disabled={busy || !nextDue} onClick={() => review('sign_off')}>Sign off</Button>
+              <Button variant="outline" disabled={busy || !note.trim()} onClick={() => review('return')}>Ask for changes</Button>
+            </div>
+          </Section>
+        )}
+
+        {centre && waiting && (
+          <Section title={audit ? 'Waiting for the audit' : 'This year’s audit'}>
+            <p className="text-muted-foreground">
+              {audit
+                ? audit.lastEmailedDay ? `Last emailed ${showDay(audit.lastEmailedDay)}.` : 'Nothing has been emailed yet.'
+                : centre.nextDue ? `Due ${showDay(centre.nextDue)}. It isn’t open yet; sending a request now opens it early.` : 'Set a due date below first.'}
+            </p>
+            {audit?.lastEmailError && <p className="text-destructive">{audit.lastEmailError}. Check the address below.</p>}
+            {audit?.status === 'returned' && <p>Changes requested by {audit.returnedBy}: {audit.returnNote}</p>}
+            {personal === null ? (
+              <div className="flex gap-2 flex-wrap">
+                <Button size="sm" disabled={busy || !canSend} onClick={() => confirm(`Email ${centre.auditorEmail} now?`) && run(async () => `Sent to ${(await sendNowFn({ centreId: centre.id })).data.to}`)}>
+                  {audit?.lastEmailedDay ? 'Send reminder now' : 'Send request now'}
+                </Button>
+                <Button size="sm" variant="outline" disabled={busy || !canSend} onClick={() => setPersonal('')}>Write personal reminder</Button>
+                <Button size="sm" variant="outline" disabled={busy || !centre.nextDue || dirty} onClick={() => run(async () => {
+                  const { url } = (await uploadLinkFn({ centreId: centre.id })).data
+                  try { await navigator.clipboard.writeText(url) } catch { return url }
+                  return 'Upload link copied'
+                })}>Copy upload link</Button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label htmlFor="audit-personal">Personal reminder</Label>
+                <Textarea id="audit-personal" rows={5} value={personal} onChange={e => setPersonal(e.target.value)} />
+                <p className="text-xs text-muted-foreground">Starts “Dear {centre.auditorName || 'Local Auditor'},” and ends with the upload link and “Kind regards, Lenguax”. Replies come to you.</p>
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={busy || !personal.trim()} onClick={() => run(async () => {
+                    const { to } = (await sendNowFn({ centreId: centre.id, message: personal.trim() })).data
+                    setPersonal(null)
+                    return `Sent to ${to}`
+                  })}>Send to {centre.auditorEmail}</Button>
+                  <Button size="sm" variant="outline" onClick={() => setPersonal(null)}>Cancel</Button>
+                </div>
+              </div>
+            )}
+          </Section>
+        )}
+
+        <Section title="Centre details">
+          {([['name', 'Centre name', 'text'], ['auditorName', 'Local Auditor', 'text'], ['auditorEmail', 'Auditor’s email', 'email'], ['ccEmail', 'Copy emails to (optional)', 'email'], ['nextDue', 'Audit due', 'date']] as const).map(([k, label, type]) => (
+            <div key={k} className="space-y-1">
+              <Label htmlFor={`centre-${k}`}>{label}</Label>
+              <Input id={`centre-${k}`} type={type} value={form[k]} onChange={e => set({ [k]: e.target.value })} className={type === 'date' ? 'w-44' : ''} />
+            </div>
+          ))}
+          <div className="space-y-1">
+            <Label htmlFor="centre-notes">Notes (only we see these)</Label>
+            <Textarea id="centre-notes" rows={2} value={form.notes} onChange={e => set({ notes: e.target.value })} />
+          </div>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={form.remindersPaused} onChange={e => set({ remindersPaused: e.target.checked })} /> Pause automatic reminders for this centre</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={!form.active} onChange={e => set({ active: !e.target.checked })} /> Inactive: no longer needs audits</label>
+          <Button onClick={save} disabled={busy || (!!centre && !dirty)}>{centre ? 'Save details' : 'Add centre'}</Button>
+        </Section>
+
+        {!!audit?.history.length && (
+          <Section title="Earlier uploads this year">
+            {audit.history.map((h, i) => (
+              <div key={i} className="space-y-1">
+                <p>{h.submittedBy}, {showTime(h.submittedAt)}. {h.returnedBy} asked for: {h.returnNote}</p>
+                {fileList(audit.id, h.files)}
+              </div>
+            ))}
+          </Section>
+        )}
+        {!!audit?.emailLog.length && (
+          <Section title="Emails sent">
+            <ul className="space-y-1 text-muted-foreground">
+              {[...audit.emailLog].reverse().map((e, i) => <li key={i}>{showTime(e.at)}: {EMAIL_KIND[e.kind] ?? e.kind}{e.by ? `, from ${e.by}` : ''}</li>)}
+            </ul>
+          </Section>
+        )}
+        {past.length > 0 && (
+          <Section title="Signed-off audits">
+            {past.map(a => (
+              <div key={a.id} className="space-y-1">
+                <p>Due {showDay(a.dueDate)}. Signed off by {a.signedOffBy}, {showTime(a.signedOffAt)}.{a.signOffNote ? ` Note: ${a.signOffNote}` : ''}</p>
+                {fileList(a.id, a.files)}
+              </div>
+            ))}
+          </Section>
+        )}
+      </SheetContent>
+    </Sheet>
+  )
+}

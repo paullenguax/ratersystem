@@ -4,7 +4,7 @@ import logo from '@/assets/lenguax-logo.png'
 import { signOut } from 'firebase/auth'
 import {
   LayoutDashboard, Users, FileAudio, CalendarDays,
-  ClipboardList, SlidersHorizontal, Star, BarChart2,
+  ClipboardList, ClipboardCheck, SlidersHorizontal, Star, BarChart2,
   FileText, Award, Settings, LogOut, MessageSquare, FileCheck, Activity,
   MonitorPlay, Gauge, Headphones, BookOpen, GraduationCap, Languages, Eye,
 } from 'lucide-react'
@@ -35,6 +35,7 @@ const ALL_NAV = [
   { label: 'Feedback',        path: '/feedback-report', icon: MessageSquare,  roles: ['admin', 'senior_rater'] },
   { label: 'Certificates',    path: '/certificates',    icon: Award,          roles: ['admin'] },
   { label: 'Official Forms',  path: '/official-forms',  icon: FileCheck,      roles: ['admin'] },
+  { label: 'Centre Audits',   path: '/centre-audits',   icon: ClipboardCheck, roles: ['admin'] },
   { label: 'Benchmark',       path: '/benchmark',       icon: Activity,       roles: ['admin'] },
   { label: 'Admin',        path: '/admin',        icon: Settings,            roles: ['admin'] },
   { label: 'Test Versions', path: '/test-versions', icon: MonitorPlay,       roles: ['admin'] },

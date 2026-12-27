@@ -1,0 +1,105 @@
+import type { Timestamp } from 'firebase/firestore'
+
+export interface AuditCentre {
+  id: string
+  name: string
+  auditorName: string
+  auditorEmail: string
+  ccEmail: string
+  nextDue: string // YYYY-MM-DD
+  notes: string
+  active: boolean
+  remindersPaused: boolean
+  // Set by the functions in audits.js
+  currentAuditId?: string | null
+  lastSignedOffDay?: string
+}
+
+export interface AuditFile { id: string; name: string; size: number }
+
+export interface CentreAudit {
+  id: string
+  centreId: string
+  centreName: string
+  dueDate: string
+  status: 'requested' | 'received' | 'returned' | 'signed_off'
+  files: AuditFile[]
+  submittedBy?: string
+  submittedAt?: Timestamp
+  returnNote?: string
+  returnedBy?: string
+  signedOffBy?: string
+  signedOffAt?: Timestamp
+  signOffNote?: string
+  lastEmailError?: string | null
+  lastEmailedDay?: string
+  emailLog: { kind: string; to: string; at: Timestamp; by?: string }[]
+  history: { files: AuditFile[]; submittedBy: string; submittedAt: Timestamp; returnNote: string; returnedBy: string; returnedAt: Timestamp }[]
+}
+
+export interface AuditSettings {
+  remindersOn: boolean
+  reminderDays: number[]
+  escalateAfterDays: number
+  signOffWithinDays: number
+  alertEmails: string[]
+  replyTo: string
+  form?: { path: string; name: string } | null
+}
+
+// Keep in step with DEFAULTS in functions/auditLogic.js
+export const DEFAULT_SETTINGS: AuditSettings = {
+  remindersOn: false,
+  reminderDays: [-30, -14, -3, 7, 14],
+  escalateAfterDays: 21,
+  signOffWithinDays: 5,
+  alertEmails: [],
+  replyTo: '',
+}
+
+export type CentreState = 'chase' | 'overdue' | 'sign_off' | 'returned' | 'due' | 'incomplete' | 'signed_off' | 'not_due' | 'inactive'
+
+export const STATE_INFO: Record<CentreState, { label: string; className: string }> = {
+  chase:      { label: 'Needs personal reminder', className: 'text-red-800 bg-red-50 border-red-200' },
+  overdue:    { label: 'Overdue',                 className: 'text-red-800 bg-red-50 border-red-200' },
+  sign_off:   { label: 'Awaiting sign-off',       className: 'text-blue-800 bg-blue-50 border-blue-200' },
+  returned:   { label: 'Changes requested',       className: 'text-amber-800 bg-amber-50 border-amber-200' },
+  due:        { label: 'Requested',               className: 'text-amber-800 bg-amber-50 border-amber-200' },
+  incomplete: { label: 'Details missing',         className: 'text-amber-800 bg-amber-50 border-amber-200' },
+  signed_off: { label: 'Signed off',              className: 'text-teal-800 bg-teal-50 border-teal-200' },
+  not_due:    { label: 'Not due yet',             className: 'text-muted-foreground bg-muted' },
+  inactive:   { label: 'Inactive',                className: 'text-muted-foreground bg-muted' },
+}
+
+export const londonDay = () => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date())
+
+export const daysPast = (due: string, today: string) => Math.round((Date.parse(today) - Date.parse(due)) / 86400000)
+
+export function centreState(c: AuditCentre, audit: CentreAudit | undefined, settings: AuditSettings, today: string): CentreState {
+  if (!c.active) return 'inactive'
+  if (audit?.status === 'received') return 'sign_off'
+  if (!c.nextDue || !c.auditorEmail) return 'incomplete'
+  const late = daysPast(c.nextDue, today)
+  if (late >= settings.escalateAfterDays) return 'chase'
+  if (late > 0) return 'overdue'
+  if (audit?.status === 'returned') return 'returned'
+  if (audit) return 'due'
+  return c.lastSignedOffDay ? 'signed_off' : 'not_due'
+}
+
+export function addYear(day: string): string {
+  const next = `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`
+  return next.endsWith('-02-29') ? next.replace(/29$/, '28') : next
+}
+
+export const showDay = (day?: string) => day
+  ? new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+  : '—'
+export const showTime = (t?: Timestamp) => t
+  ? t.toDate().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  : '—'
+export const showSize = (n: number) => n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`
+export const errorText = (e: unknown) => e instanceof Error ? e.message : 'Something went wrong. Please try again.'
+export const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/

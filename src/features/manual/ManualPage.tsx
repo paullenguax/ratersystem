@@ -42,6 +42,7 @@ const SECTIONS: Section[] = [
   { slug: 'statistics', title: 'Statistics', file: 'statistics.md', roles: ['admin'] },
   { slug: 'reports', title: 'Reports', file: 'reports.md', roles: ['admin'] },
   { slug: 'certificates', title: 'Certificates & Official Forms', file: 'certificates.md', roles: ['admin'] },
+  { slug: 'centre-audits', title: 'Centre Audits', file: 'centre-audits.md', roles: ['admin'] },
   { slug: 'benchmark', title: 'Benchmark Check', file: 'benchmark.md', roles: ['admin'] },
   { slug: 'practice-sessions', title: 'Practice Sessions', file: 'practice-sessions.md', roles: ['admin'] },
   { slug: 'test-versions', title: 'Test Versions', file: 'test-versions.md', roles: ['admin'] },
