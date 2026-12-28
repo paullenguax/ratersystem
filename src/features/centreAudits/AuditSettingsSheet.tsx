@@ -23,6 +23,7 @@ export function AuditSettingsSheet({ settings, onClose }: { settings: AuditSetti
   const [signers, setSigners] = useState(settings.signOffEmails.join(', '))
   const [alerts, setAlerts] = useState(settings.alertEmails.join(', '))
   const [replyTo, setReplyTo] = useState(settings.replyTo)
+  const [spFolder, setSpFolder] = useState(settings.sharePointFolder)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
@@ -59,7 +60,7 @@ export function AuditSettingsSheet({ settings, onClose }: { settings: AuditSetti
     const alertEmails = list(alerts)
     const signOffEmails = list(signers).map(e => e.toLowerCase())
     for (const e of [...alertEmails, ...signOffEmails, ...(replyTo.trim() ? [replyTo.trim()] : [])]) if (!EMAIL_RE.test(e)) throw new Error(`${e} isn’t a valid email address`)
-    await store({ reminderDays, escalateAfterDays, signOffWithinDays, signOffEmails, leadAuditor: lead.trim() || 'Paul Read', alertEmails, replyTo: replyTo.trim() })
+    await store({ reminderDays, escalateAfterDays, signOffWithinDays, signOffEmails, leadAuditor: lead.trim() || 'Paul Read', alertEmails, replyTo: replyTo.trim(), sharePointFolder: spFolder.split('/').map(s => s.trim()).filter(Boolean).join('/') || 'Centre Audits' })
     setPreview(null)
     return 'Settings saved'
   })
@@ -93,6 +94,7 @@ export function AuditSettingsSheet({ settings, onClose }: { settings: AuditSetti
         {field('set-lead', 'Lead Auditor named on Oversight Reports', lead, setLead)}
         {field('set-alerts', 'Who gets our alerts', alerts, setAlerts, 'Separate addresses with commas. If empty, paul@lenguax.com.')}
         {field('set-reply', 'Centres’ replies go to', replyTo, setReplyTo, 'If empty, paul@lenguax.com.')}
+        {field('set-sharepoint', 'SharePoint folder (SUPERADMIN site)', spFolder, setSpFolder, 'Each centre’s files go in this folder, then the centre’s name, then the year.')}
         <div><Button onClick={save} disabled={!!busy}>{busy === 'save' ? 'Saving…' : 'Save settings'}</Button></div>
 
         <div className="space-y-1 border-t pt-4">

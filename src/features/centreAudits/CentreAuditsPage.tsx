@@ -10,6 +10,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { CentreDrawer } from './CentreDrawer'
 import { ImportCentresSheet } from './ImportCentresSheet'
 import { AuditSettingsSheet } from './AuditSettingsSheet'
+import { SharePointBar } from '@/components/SharePointBar'
+import { useMsConnection } from '@/lib/useMsConnection'
 import {
   centreState, daysPast, londonDay, showDay, DEFAULT_SETTINGS, STATE_INFO,
   type AuditCentre, type AuditSettings, type CentreAudit, type CentreState,
@@ -45,6 +47,7 @@ export function CentreAuditsPage() {
   const today = londonDay()
   const openId = params.get('centre')
   const settings = data?.settings ?? DEFAULT_SETTINGS
+  const ms = useMsConnection()
 
   const rows = useMemo(() => {
     if (!data) return []
@@ -86,6 +89,7 @@ export function CentreAuditsPage() {
           <Button size="sm" variant="outline" className="bg-white" onClick={() => setPanel('settings')}>Check and turn on</Button>
         </div>
       )}
+      <SharePointBar ms={ms} signedOutText="Not connected to SharePoint: audits won’t be copied there when you sign them off" />
       {error && <p className="text-sm text-destructive" role="alert">Couldn’t load the audits. Refresh the page to try again.</p>}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -152,6 +156,7 @@ export function CentreAuditsPage() {
         <CentreDrawer
           key={openId} centre={selected?.centre} audit={selected?.audit}
           past={data.audits.filter(a => a.centreId === openId && a.status === 'signed_off').sort((a, b) => b.dueDate.localeCompare(a.dueDate))}
+          ms={ms} spFolder={settings.sharePointFolder}
           onClose={() => open(null)}
         />
       )}

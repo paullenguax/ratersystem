@@ -1642,14 +1642,15 @@ Like Canvas's "Act as": People → open a person → **View as {name}** opens a 
 - **Daily run:** `auditDailyRun`, 08:00 Europe/London, the project's first scheduled function. Does nothing until `config/audits.remindersOn` is true. A failed email is retried the next day; missed days produce one email, not several. `auditPreviewRun` is the same code with nothing sent or saved.
 - **Uploads:** go through `auditUploadFile`, which checks the link's token, the size (15 MB) and the content type, then saves to Storage `centre-audits/`. There's no client access to that path; admins download through 15-minute signed links.
 - **Deploying:** functions and rules aren't deployed by the GitHub Action. Deploy these **before** merging:
-  `firebase deploy --only firestore:rules,storage,functions:auditUploadInfo,functions:auditUploadFile,functions:auditRemoveFile,functions:auditSaveDraft,functions:auditSubmit,functions:auditSendNow,functions:auditUploadLink,functions:auditNewLink,functions:auditFileUrl,functions:auditReview,functions:auditPreviewRun,functions:auditDailyRun,functions:oversightList,functions:oversightSave,functions:oversightPreview,functions:oversightIssue,functions:oversightFileUrl`
+  `firebase deploy --only firestore:rules,storage,functions:auditUploadInfo,functions:auditUploadFile,functions:auditRemoveFile,functions:auditSaveDraft,functions:auditSubmit,functions:auditSendNow,functions:auditUploadLink,functions:auditNewLink,functions:auditSharePointSaved,functions:auditFileUrl,functions:auditReview,functions:auditPreviewRun,functions:auditDailyRun,functions:oversightList,functions:oversightSave,functions:oversightPreview,functions:oversightIssue,functions:oversightFileUrl`
   The CLI may ask to enable the Cloud Scheduler API the first time.
 - **Oversight Reports:** `/centre-audits/oversight` (admin), `functions/oversight.js` and `oversightPdf.js` (form 2022_1, logos in `functions/assets/`). One `oversight_reports` doc per centre per calendar year, id `{centreId}_{year}`, with every issued version in `issues`. The server decides what can be sent (`problemFor`); decisions are stored against the audit points they were made on, so a later audit asks again.
+- **SharePoint copies:** done in the browser with the admin's own Microsoft sign-in, the same connection as certificates (`lib/oneDrive.ts`, `useMsConnection`, `SharePointBar`), to the SUPERADMIN site under `config/audits.sharePointFolder` (default `Centre Audits`) / centre / year. `features/centreAudits/sharePoint.ts` fetches each file through its signed link (needs the bucket CORS in `cors.json`) and PUTs it to Graph, then `auditSharePointSaved` records the folder on `centre_audits.sharePoint` or on the Oversight Report's last `issues` entry. Runs automatically when a result is given or a report is sent, if connected; otherwise the Save to SharePoint buttons. Firebase Storage stays the working copy.
 - **Not built:** the Local Auditor Training Course Record. Senior Examiner assessments and Candidate Feedback aren't held here, so the sender confirms they've been checked.
 
 ## Last updated
 
-2026-12-28 (Centre audits: Health & Safety policy optional; review buttons explain the note; centre Save writes only changed fields; new auditor email renews the upload link)
+2026-12-28 (Centre audits: copies to SharePoint on sign-off and when Oversight Reports are sent; Health & Safety policy optional; review buttons explain the note; centre Save writes only changed fields; new auditor email renews the upload link)
 
 2026-12-27 (Centre audits)
 

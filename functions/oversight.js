@@ -83,7 +83,7 @@ module.exports = ({ db, now, bucket, assertAdmin, caller, getSettings, str, sign
           audit: audit && { day: auditDay(audit), result: audit.result },
           flags: flagsFor(audit), findings: report?.findings ?? [], reviewed: isReviewed(audit, report),
           problem: problemFor(centre, audit, report),
-          issued: last ? { ref: last.ref, day: last.day, by: last.by, to: last.to } : null,
+          issued: last ? { ref: last.ref, day: last.day, by: last.by, to: last.to, sharePointUrl: last.sharePoint?.folderUrl ?? null } : null,
           // Findings changed since it was sent
           changed: !!last && report.changedSinceIssue === true,
         }

@@ -2,7 +2,9 @@ import { useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
-import { FileText } from 'lucide-react'
+import { CloudUpload, FileText } from 'lucide-react'
+import type { MsConnection } from '@/lib/useMsConnection'
+import { copyAuditToSharePoint } from './sharePoint'
 import { db, functions } from '@/lib/firebase'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -23,13 +25,13 @@ const EMAIL_KIND: Record<string, string> = {
   received: 'Receipt confirmed', non_standard: 'Non-Standard: action requested', evidence: 'Evidence reminder', returned: 'Changes requested', signed_off: 'Sign-off confirmed',
 }
 
-interface Props { centre?: AuditCentre; audit?: CentreAudit; past: CentreAudit[]; onClose: () => void }
+interface Props { centre?: AuditCentre; audit?: CentreAudit; past: CentreAudit[]; ms: MsConnection; spFolder: string; onClose: () => void }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="space-y-3 border-t pt-4"><h3 className="font-medium">{title}</h3>{children}</section>
 }
 
-export function CentreDrawer({ centre, audit, past, onClose }: Props) {
+export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Props) {
   const queryClient = useQueryClient()
   // What the form was loaded with (or last saved as). Save writes only what
   // differs from it, so a drawer left open can't put back a due date that a
@@ -112,6 +114,22 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
     </ul>
   )
 
+  const spConnected = ms.status === 'connected'
+  const copyNow = async (auditId: string) => {
+    const { count } = await copyAuditToSharePoint(auditId, spFolder)
+    return `${count} file${count === 1 ? '' : 's'} copied to SharePoint.`
+  }
+  // Where the audit's files are in SharePoint, or a button to put them there
+  const sharePointLine = (a: CentreAudit) => (
+    <div className="flex items-center gap-3 flex-wrap text-sm">
+      {a.sharePoint && <a href={a.sharePoint.folderUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">In SharePoint ({showTime(a.sharePoint.at)})</a>}
+      <Button size="sm" variant="outline" disabled={busy || !spConnected} title={spConnected ? undefined : 'Connect to SharePoint at the top of the page first'}
+        onClick={() => run(() => copyNow(a.id))}>
+        <CloudUpload className="size-4 mr-1" /> {a.sharePoint ? 'Copy to SharePoint again' : 'Save to SharePoint'}
+      </Button>
+    </div>
+  )
+
   function review(decision: Decision) {
     if (!audit) return
     if (decision !== 'sign_off' && !note.trim()) {
@@ -125,7 +143,15 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
       const { data } = await reviewFn({ auditId: audit.id, decision, message: note.trim(), ...(decision === 'sign_off' && { nextDue }) })
       if (decision === 'sign_off') { set({ nextDue }); setBase(b => ({ ...b, nextDue })) }
       setNote('')
-      return `${decision === 'sign_off' ? 'Signed off' : decision === 'non_standard' ? 'Signed as Non-Standard' : 'Sent back to the centre'}.${data.emailed ? '' : ' The email to the auditor didn’t go, so let them know yourself.'}`
+      let sp = ''
+      if (decision !== 'return') {
+        if (!spConnected) sp = ' Not copied to SharePoint, as you aren’t connected: use Save to SharePoint once you are.'
+        else {
+          try { sp = ` ${await copyNow(audit.id)}` }
+          catch (e) { sp = ` Copying to SharePoint failed (${errorText(e)}). Use Save to SharePoint to try again.` }
+        }
+      }
+      return `${decision === 'sign_off' ? 'Signed off' : decision === 'non_standard' ? 'Signed as Non-Standard' : 'Sent back to the centre'}.${data.emailed ? '' : ' The email to the auditor didn’t go, so let them know yourself.'}${sp}`
     })
   }
 
@@ -188,6 +214,7 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
             {audit?.lastEmailError && <p className="text-destructive">{audit.lastEmailError}. Check the address below.</p>}
             {audit?.status === 'returned' && <p>{evidence ? 'Action required' : 'Changes requested'} by {audit.returnedBy}: {audit.returnNote}</p>}
             {audit?.signedCopy && fileList(audit.id, [audit.signedCopy])}
+            {audit?.signedCopy && sharePointLine(audit)}
             {personal === null ? (
               <div className="flex gap-2 flex-wrap">
                 <Button size="sm" disabled={busy || !canSend} onClick={() => confirm(`Email ${centre.auditorEmail} now?`) && run(async () => `Sent to ${(await sendNowFn({ centreId: centre.id })).data.to}`)}>
@@ -264,6 +291,7 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
               <div key={a.id} className="space-y-1">
                 <p>Due {showDay(a.dueDate)}. {a.result === 'non_standard' ? 'Non-Standard, action completed' : 'Standard'}. Signed off by {a.signedOffBy}, {showTime(a.signedOffAt)}.{a.signOffNote ? ` Note: ${a.signOffNote}` : ''}</p>
                 {fileList(a.id, [...(a.signedCopy ? [a.signedCopy] : []), ...a.files, ...a.history.flatMap(h => h.files)])}
+                {sharePointLine(a)}
               </div>
             ))}
           </Section>

@@ -454,6 +454,35 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     return { ok: true }
   })
 
+  // The browser copies files to SharePoint with the admin's own Microsoft
+  // sign-in (as certificates do); this records where they went. An audit is
+  // given by auditId; an Oversight Report by centreId and year, and the copy
+  // is noted on the version last sent.
+  const auditSharePointSaved = onCall(async request => {
+    await assertAdmin(request)
+    const me = await caller(request)
+    const folderUrl = str(request.data?.folderUrl, 2000, 'The folder link')
+    if (!/^https:\/\/[a-z0-9-]+\.sharepoint\.com\//i.test(folderUrl)) throw new HttpsError('invalid-argument', 'Not a SharePoint link')
+    const count = Math.max(0, Math.min(100, Number(request.data?.count) || 0))
+    const record = { folderUrl, count, by: me.name, at: now() }
+    if (request.data?.auditId) {
+      const ref = auditRef(idArg(request.data.auditId))
+      if (!(await ref.get()).exists) throw new HttpsError('not-found', 'Audit not found')
+      await ref.update({ sharePoint: record })
+      return { ok: true }
+    }
+    const centreId = str(request.data?.centreId, 60, 'Centre')
+    const year = Number(request.data?.year)
+    if (!/^[A-Za-z0-9]+$/.test(centreId) || !Number.isInteger(year)) throw new HttpsError('invalid-argument', 'Choose a report')
+    const ref = db().collection('oversight_reports').doc(`${centreId}_${year}`)
+    await db().runTransaction(async tx => {
+      const r = (await tx.get(ref)).data()
+      if (!r?.issues?.length) throw new HttpsError('failed-precondition', 'This report hasn’t been sent yet')
+      tx.update(ref, { issues: [...r.issues.slice(0, -1), { ...r.issues.at(-1), sharePoint: record }] })
+    })
+    return { ok: true }
+  })
+
   const auditFileUrl = onCall(async request => {
     await assertAdmin(request)
     const snap = await auditRef(idArg(request.data?.auditId)).get()
@@ -556,7 +585,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
   return {
     ...oversight,
     auditUploadInfo, auditUploadFile, auditRemoveFile, auditSaveDraft, auditSubmit,
-    auditSendNow, auditUploadLink, auditNewLink, auditFileUrl, auditReview, auditPreviewRun, auditDailyRun,
+    auditSendNow, auditUploadLink, auditNewLink, auditSharePointSaved, auditFileUrl, auditReview, auditPreviewRun, auditDailyRun,
   }
 }
 module.exports.centreEmail = centreEmail

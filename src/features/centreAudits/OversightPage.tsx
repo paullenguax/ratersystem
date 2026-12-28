@@ -3,19 +3,23 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { httpsCallable } from 'firebase/functions'
 import { ChevronLeft, Plus, X } from 'lucide-react'
-import { functions } from '@/lib/firebase'
+import { doc, getDoc } from 'firebase/firestore'
+import { db, functions } from '@/lib/firebase'
+import { SharePointBar } from '@/components/SharePointBar'
+import { useMsConnection, type MsConnection } from '@/lib/useMsConnection'
+import { copyOversightToSharePoint } from './sharePoint'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { errorText, londonDay, showDay } from './types'
+import { errorText, londonDay, showDay, DEFAULT_SETTINGS } from './types'
 
 interface Finding { level: '1' | '2' | 'obs'; text: string }
 interface Row {
   centreId: string; centreName: string; auditorEmail: string
   audit: { day: string; result: 'standard' | 'non_standard' } | null
   flags: string[]; findings: Finding[]; reviewed: boolean; problem: string
-  issued: { ref: string; day: string; by: string; to: string } | null
+  issued: { ref: string; day: string; by: string; to: string; sharePointUrl: string | null } | null
   changed: boolean
 }
 type Key = { centreId: string; year: number }
@@ -38,6 +42,11 @@ export function OversightPage() {
   const [sending, setSending] = useState('')
   const [results, setResults] = useState<{ ok: boolean; text: string }[]>([])
   const { data, isLoading, error } = useQuery({ queryKey: ['oversight', year], queryFn: async () => (await listFn({ year })).data.rows })
+  const ms = useMsConnection()
+  const { data: spFolder = DEFAULT_SETTINGS.sharePointFolder } = useQuery({
+    queryKey: ['audit-sharepoint-folder'],
+    queryFn: async () => ((await getDoc(doc(db, 'config', 'audits'))).data()?.sharePointFolder as string | undefined) || DEFAULT_SETTINGS.sharePointFolder,
+  })
   const rows = data ?? []
   const ready = rows.filter(canSend)
   const chosen = ready.filter(r => ticked.has(r.centreId))
@@ -50,7 +59,14 @@ export function OversightPage() {
     for (const [i, r] of chosen.entries()) {
       setSending(`Sending ${i + 1} of ${chosen.length}…`)
       try {
-        out.push({ ok: true, text: `${r.centreName}: sent to ${(await issueFn({ centreId: r.centreId, year, confirmed })).data.to}` })
+        const { to } = (await issueFn({ centreId: r.centreId, year, confirmed })).data
+        let sp = ''
+        if (ms.status !== 'connected') sp = ' Not copied to SharePoint, as you aren’t connected.'
+        else {
+          try { await copyOversightToSharePoint(r.centreId, r.centreName, year, spFolder); sp = ' Copied to SharePoint.' }
+          catch (e) { sp = ` Copying to SharePoint failed (${errorText(e)}).` }
+        }
+        out.push({ ok: true, text: `${r.centreName}: sent to ${to}.${sp}` })
       } catch (e) {
         out.push({ ok: false, text: `${r.centreName}: not sent. ${errorText(e)}` })
       }
@@ -77,6 +93,7 @@ export function OversightPage() {
         </div>
         <p className="text-sm text-muted-foreground mt-1">Filled in from the centre’s details and its audit. Open a centre to add findings or preview the report.</p>
       </div>
+      <SharePointBar ms={ms} signedOutText="Not connected to SharePoint: reports won’t be copied there when they’re sent" />
 
       {error && <p className="text-sm text-destructive" role="alert">Couldn’t load the reports. {errorText(error)}</p>}
       {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : (
@@ -98,7 +115,7 @@ export function OversightPage() {
                   <TableCell>{r.audit ? `${r.audit.result === 'standard' ? 'Standard' : 'Non-Standard'}, ${showDay(r.audit.day)}` : '—'}</TableCell>
                   <TableCell>{r.findings.length || (r.audit && (!r.flags.length || r.reviewed) ? 'None' : '—')}</TableCell>
                   <TableCell>
-                    {r.issued && <div className="text-teal-800">Sent {showDay(r.issued.day)} ({r.issued.ref})</div>}
+                    {r.issued && <div className="text-teal-800">Sent {showDay(r.issued.day)} ({r.issued.ref}){r.issued.sharePointUrl && <>, <a href={r.issued.sharePointUrl} target="_blank" rel="noreferrer" className="underline">in SharePoint</a></>}</div>}
                     {r.changed && <div className="text-amber-800">Changed since it was sent</div>}
                     {(!r.issued || r.changed) && (r.problem ? <div className="text-amber-800">{r.problem}</div> : <div>Ready to send</div>)}
                   </TableCell>
@@ -121,12 +138,12 @@ export function OversightPage() {
       )}
       {results.length > 0 && <ul role="status" className="text-sm space-y-1">{results.map((r, i) => <li key={i} className={r.ok ? 'text-teal-800' : 'text-destructive'}>{r.text}</li>)}</ul>}
 
-      {opened && <ReportSheet key={opened.centreId} row={opened} year={year} onSaved={refresh} onClose={() => setOpenId(null)} />}
+      {opened && <ReportSheet key={opened.centreId} row={opened} year={year} ms={ms} spFolder={spFolder} onSaved={refresh} onClose={() => setOpenId(null)} />}
     </div>
   )
 }
 
-function ReportSheet({ row, year, onSaved, onClose }: { row: Row; year: number; onSaved: () => Promise<unknown>; onClose: () => void }) {
+function ReportSheet({ row, year, ms, spFolder, onSaved, onClose }: { row: Row; year: number; ms: MsConnection; spFolder: string; onSaved: () => Promise<unknown>; onClose: () => void }) {
   const [findings, setFindings] = useState<Finding[]>(row.findings)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
@@ -197,6 +214,12 @@ function ReportSheet({ row, year, onSaved, onClose }: { row: Row; year: number; 
           </Button>
           <Button variant="outline" disabled={busy || dirty} onClick={preview}>Preview report</Button>
           {row.issued && <Button variant="outline" disabled={busy} onClick={() => run(async () => { window.location.assign((await fileFn({ centreId: row.centreId, year })).data.url); return '' })}>Download sent copy</Button>}
+          {row.issued && (
+            <Button variant="outline" disabled={busy || ms.status !== 'connected'} title={ms.status === 'connected' ? undefined : 'Connect to SharePoint at the top of the page first'}
+              onClick={() => run(async () => { await copyOversightToSharePoint(row.centreId, row.centreName, year, spFolder); await onSaved(); return 'Copied to SharePoint' })}>
+              {row.issued.sharePointUrl ? 'Copy to SharePoint again' : 'Save to SharePoint'}
+            </Button>
+          )}
         </div>
         {row.issued && <p className="text-xs text-muted-foreground">Sent to {row.issued.to} by {row.issued.by}, {showDay(row.issued.day)}. If you change the findings you can send an updated report.</p>}
       </SheetContent>

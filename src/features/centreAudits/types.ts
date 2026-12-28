@@ -58,6 +58,8 @@ export interface CentreAudit {
   lastEmailedDay?: string
   emailLog: { kind: string; to: string; at: Timestamp; by?: string }[]
   history: { files: AuditFile[]; signedCopy?: AuditFile; submittedBy: string; submittedAt: Timestamp; returnNote: string; returnedBy: string; returnedAt: Timestamp }[]
+  // Where the files were last copied to in SharePoint
+  sharePoint?: { folderUrl: string; count: number; by: string; at: Timestamp }
 }
 
 export interface AuditSettings {
@@ -69,6 +71,8 @@ export interface AuditSettings {
   leadAuditor: string
   alertEmails: string[]
   replyTo: string
+  // Folder on the SUPERADMIN SharePoint site; each centre gets {folder}/{centre}/{year}
+  sharePointFolder: string
   form?: { path: string; name: string } | null
 }
 
@@ -82,6 +86,7 @@ export const DEFAULT_SETTINGS: AuditSettings = {
   leadAuditor: 'Paul Read',
   alertEmails: [],
   replyTo: '',
+  sharePointFolder: 'Centre Audits',
 }
 
 export type CentreState = 'chase' | 'overdue' | 'sign_off' | 'action' | 'returned' | 'due' | 'incomplete' | 'signed_off' | 'not_due' | 'inactive'

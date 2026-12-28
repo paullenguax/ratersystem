@@ -84,3 +84,20 @@ for them.
 
 **Pause automatic reminders** stops the emails for one centre. **Inactive** is
 for centres that no longer need audits. Their records are kept.
+
+## Copies in SharePoint
+
+Press **Connect** in the SharePoint bar at the top of Centre Audits or
+Oversight Reports, as you do for certificates. While you're connected:
+
+- giving a result (Standard, Non-Standard, or accepting the evidence) copies
+  everything for that audit to SharePoint: the signed copy, the form, the
+  Health & Safety policy and anything else the centre sent;
+- sending an Oversight Report copies it too.
+
+They go on the SUPERADMIN site, in **Centre Audits / *centre* / *year***. You
+can change the first folder in **Settings**. If you weren't connected, or the
+copy failed, open the centre (or the report) and press **Save to
+SharePoint**. Copying again replaces what's there, so it's safe to repeat.
+
+The files stay in RaterSystem as well.

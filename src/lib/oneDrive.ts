@@ -52,7 +52,13 @@ export interface SharePointUploadResult {
   webUrl: string
 }
 
-export async function uploadToSharePoint(blob: Blob, filename: string, folder: string, site: SharePointSite): Promise<SharePointUploadResult> {
+// Characters SharePoint won't allow in a file or folder name, and the leading
+// or trailing dots and spaces it also refuses
+export function sharePointSafe(name: string): string {
+  return name.replace(/["*:<>?/\\|#%\p{Cc}]/gu, '_').replace(/^[\s.]+|[\s.]+$/g, '') || '_'
+}
+
+export async function uploadToSharePoint(blob: Blob, filename: string, folder: string, site: SharePointSite, contentType = 'application/pdf'): Promise<SharePointUploadResult> {
   const token = await getGraphToken()
   const driveId = await getDriveId(token, site)
 
@@ -64,7 +70,7 @@ export async function uploadToSharePoint(blob: Blob, filename: string, folder: s
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/pdf',
+      'Content-Type': contentType,
     },
     body: blob,
   })

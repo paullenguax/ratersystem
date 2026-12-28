@@ -19,6 +19,8 @@ const DEFAULTS = {
   leadAuditor: 'Paul Read',
   alertEmails: [],
   replyTo: '',
+  // SharePoint folder for copies (the browser does the copying)
+  sharePointFolder: 'Centre Audits',
 }
 const REPEAT_ALERT_DAYS = 7
 
