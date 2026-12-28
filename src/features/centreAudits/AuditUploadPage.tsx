@@ -188,7 +188,7 @@ export function AuditUploadPage() {
         </a>
       )}
       <div className="space-y-2">
-        <Label htmlFor="audit-files">{info.evidenceOnly ? 'Evidence' : online ? 'Health & Safety policy, and anything else you want to attach' : 'Completed form, signed, and your Health & Safety policy'}</Label>
+        <Label htmlFor="audit-files">{info.evidenceOnly ? 'Evidence' : online ? 'Attachments (optional): your Health & Safety policy if it’s new or has changed, and anything else you want to send' : 'Completed form, signed, and your Health & Safety policy if it’s new or has changed'}</Label>
         <Input
           id="audit-files" type="file" multiple disabled={!!busy} accept=".pdf,.doc,.docx,.xlsx,.jpg,.jpeg,.png"
           onChange={e => { const files = [...(e.target.files ?? [])]; e.target.value = ''; addFiles(files) }}

@@ -27,9 +27,9 @@ You can change all of these times in **Settings**.
 ## What the centre does
 
 The link opens the **Centre Audit Form (2022_1)** to fill in online. Answers
-save as they go. Any No or N/A needs a comment, a copy of the Health & Safety
-policy must be attached, and declaration A isn't available if anything was
-answered No. The auditor signs by typing their name and ticking a box.
+save as they go. Any No or N/A needs a comment, and declaration A isn't
+available if anything was answered No. Attachments are optional: the centre is
+asked for its Health & Safety policy only if it's new or has changed. The auditor signs by typing their name and ticking a box.
 
 Centres that use their own audit system can upload their completed form
 instead.

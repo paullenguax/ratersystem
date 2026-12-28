@@ -362,9 +362,10 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
       const problem = Form.formProblem(form, today)
       if (problem) throw new HttpsError('failed-precondition', problem)
       if (request.data?.signed !== true) throw new HttpsError('failed-precondition', 'Please tick the box to sign the form')
-      if (!current.files.length) throw new HttpsError('failed-precondition', 'Please attach a copy of your Health & Safety policy')
     }
-    if (!current.files.length) throw new HttpsError('failed-precondition', evidenceOnly ? 'Please attach the evidence first' : 'Please attach the audit first')
+    // The online form needs no attachments: it becomes the PDF. The Health &
+    // Safety policy is only wanted when it's new or has changed.
+    if (!form && !current.files.length) throw new HttpsError('failed-precondition', evidenceOnly ? 'Please attach the evidence first' : 'Please attach the audit first')
 
     // Uploaded forms too: the Oversight Report goes by the year of the audit,
     // and a paper one can be sent in long after it was done
@@ -380,7 +381,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     const audit = await db().runTransaction(async tx => {
       const a = (await tx.get(ref)).data()
       assertOpen(a)
-      if (!a.files.length) throw new HttpsError('failed-precondition', 'Please attach the files again')
+      if (!made && !a.files.length) throw new HttpsError('failed-precondition', 'Please attach the files again')
       const files = made ? [made.file, ...a.files] : a.files
       tx.update(ref, {
         status: 'received', files, receivedDay: today, lastAlertDay: null, submittedAt: now(), submittedBy,
@@ -440,6 +441,17 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     await assertAdmin(request)
     const { audit, auditId } = await openAudit(str(request.data?.centreId, 60, 'Centre') || '-')
     return { url: uploadLink(auditId, audit) }
+  })
+
+  // A new token for the centre's open audit, so a previous auditor's link
+  // stops working. Called when the auditor's email changes.
+  const auditNewLink = onCall(async request => {
+    await assertAdmin(request)
+    const centreId = str(request.data?.centreId, 60, 'Centre')
+    const centre = (await centreRef(centreId || '-').get()).data()
+    if (!centre?.currentAuditId) return { ok: false }
+    await auditRef(centre.currentAuditId).update({ token: crypto.randomBytes(24).toString('base64url') })
+    return { ok: true }
   })
 
   const auditFileUrl = onCall(async request => {
@@ -544,7 +556,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
   return {
     ...oversight,
     auditUploadInfo, auditUploadFile, auditRemoveFile, auditSaveDraft, auditSubmit,
-    auditSendNow, auditUploadLink, auditFileUrl, auditReview, auditPreviewRun, auditDailyRun,
+    auditSendNow, auditUploadLink, auditNewLink, auditFileUrl, auditReview, auditPreviewRun, auditDailyRun,
   }
 }
 module.exports.centreEmail = centreEmail

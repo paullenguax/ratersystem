@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
@@ -15,6 +15,7 @@ type Decision = 'sign_off' | 'non_standard' | 'return'
 const sendNowFn = httpsCallable<{ centreId: string; message?: string }, { to: string }>(functions, 'auditSendNow')
 const uploadLinkFn = httpsCallable<{ centreId: string }, { url: string }>(functions, 'auditUploadLink')
 const fileUrlFn = httpsCallable<{ auditId: string; fileId: string }, { url: string }>(functions, 'auditFileUrl')
+const newLinkFn = httpsCallable<{ centreId: string }, { ok: boolean }>(functions, 'auditNewLink')
 const reviewFn = httpsCallable<{ auditId: string; decision: Decision; message: string; nextDue?: string }, { emailed: boolean }>(functions, 'auditReview')
 
 const EMAIL_KIND: Record<string, string> = {
@@ -30,19 +31,25 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function CentreDrawer({ centre, audit, past, onClose }: Props) {
   const queryClient = useQueryClient()
-  const [form, setForm] = useState({
+  // What the form was loaded with (or last saved as). Save writes only what
+  // differs from it, so a drawer left open can't put back a due date that a
+  // sign-off has since moved on.
+  const [base, setBase] = useState(() => ({
     name: centre?.name ?? '', auditorName: centre?.auditorName ?? '', auditorEmail: centre?.auditorEmail ?? '',
     ccEmail: centre?.ccEmail ?? '', nextDue: centre?.nextDue ?? '', notes: centre?.notes ?? '',
     code: centre?.code ?? '', administrators: centre?.administrators ?? '', raters: centre?.raters ?? '', interlocutors: centre?.interlocutors ?? '',
     active: centre?.active ?? true, remindersPaused: centre?.remindersPaused ?? false,
-  })
+  }))
+  const [form, setForm] = useState(base)
+  const noteRef = useRef<HTMLTextAreaElement>(null)
   const [personal, setPersonal] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [nextDue, setNextDue] = useState(audit ? addYear(audit.dueDate) : '')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }))
-  const dirty = !!centre && (Object.keys(form) as (keyof typeof form)[]).some(k => form[k] !== (centre[k] ?? (typeof form[k] === 'boolean' ? false : '')))
+  const changedKeys = (f: typeof form) => (Object.keys(f) as (keyof typeof form)[]).filter(k => f[k] !== base[k])
+  const dirty = !!centre && changedKeys(form).length > 0
 
   async function run(action: () => Promise<string>) {
     setBusy(true)
@@ -65,10 +72,21 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
       if (e && !EMAIL_RE.test(e)) return setMessage({ ok: false, text: `${e} isn’t a valid email address` })
     }
     await run(async () => {
-      if (centre) await updateDoc(doc(db, 'audit_centres', centre.id), payload)
-      else await addDoc(collection(db, 'audit_centres'), { ...payload, currentAuditId: null, createdAt: serverTimestamp() })
-      if (!centre) onClose()
-      else setForm(payload)
+      if (!centre) {
+        await addDoc(collection(db, 'audit_centres'), { ...payload, currentAuditId: null, createdAt: serverTimestamp() })
+        onClose()
+        return 'Saved'
+      }
+      const keys = changedKeys(payload)
+      if (!keys.length) { setForm(payload); return 'Nothing to save' }
+      await updateDoc(doc(db, 'audit_centres', centre.id), Object.fromEntries(keys.map(k => [k, payload[k]])))
+      setBase(payload)
+      setForm(payload)
+      // A new auditor gets a new link; the old one stops working
+      if (keys.includes('auditorEmail') && centre.currentAuditId) {
+        await newLinkFn({ centreId: centre.id })
+        return 'Saved. The upload link has been renewed for the new auditor, and the old one no longer works.'
+      }
       return 'Saved'
     })
   }
@@ -96,11 +114,16 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
 
   function review(decision: Decision) {
     if (!audit) return
+    if (decision !== 'sign_off' && !note.trim()) {
+      setMessage({ ok: false, text: decision === 'return' && evidence ? 'Write in the note what further evidence the centre needs to send.' : decision === 'return' ? 'Write in the note what’s missing or needs correcting. It’s emailed to the auditor.' : 'Write in the note what action the centre must take. It’s emailed to the auditor with the signed copy.' })
+      noteRef.current?.focus()
+      return
+    }
     if (decision === 'sign_off' && !confirm(`Sign off the audit for ${centre?.name}? The auditor will be emailed the signed copy. This can’t be undone.`)) return
     if (decision === 'non_standard' && !confirm(`Sign this audit as Non-Standard? The auditor will be emailed the signed copy and your note, and asked for evidence.`)) return
     run(async () => {
       const { data } = await reviewFn({ auditId: audit.id, decision, message: note.trim(), ...(decision === 'sign_off' && { nextDue }) })
-      if (decision === 'sign_off') set({ nextDue })
+      if (decision === 'sign_off') { set({ nextDue }); setBase(b => ({ ...b, nextDue })) }
       setNote('')
       return `${decision === 'sign_off' ? 'Signed off' : decision === 'non_standard' ? 'Signed as Non-Standard' : 'Sent back to the centre'}.${data.emailed ? '' : ' The email to the auditor didn’t go, so let them know yourself.'}`
     })
@@ -138,8 +161,8 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
               </>
             )}
             <div className="space-y-1">
-              <Label htmlFor="audit-note">Note</Label>
-              <Textarea id="audit-note" value={note} onChange={e => setNote(e.target.value)} rows={3} />
+              <Label htmlFor="audit-note">Note {!evidence && <span className="font-normal text-muted-foreground">(needed for Non-Standard or sending back)</span>}</Label>
+              <Textarea id="audit-note" ref={noteRef} value={note} onChange={e => setNote(e.target.value)} rows={3} />
               <p className="text-xs text-muted-foreground">Sent to the auditor unless you sign off, when it’s kept on our record only.</p>
             </div>
             <div className="space-y-1">
@@ -148,8 +171,8 @@ export function CentreDrawer({ centre, audit, past, onClose }: Props) {
             </div>
             <div className="flex gap-2 flex-wrap">
               <Button disabled={busy || !nextDue} onClick={() => review('sign_off')}>{evidence ? 'Accept evidence and sign off' : 'Sign off as Standard'}</Button>
-              {!evidence && <Button variant="outline" disabled={busy || !note.trim()} onClick={() => review('non_standard')}>Sign as Non-Standard</Button>}
-              <Button variant="outline" disabled={busy || !note.trim()} onClick={() => review('return')}>{evidence ? 'Ask for more evidence' : 'Send back as incomplete'}</Button>
+              {!evidence && <Button variant="outline" disabled={busy} onClick={() => review('non_standard')}>Sign as Non-Standard</Button>}
+              <Button variant="outline" disabled={busy} onClick={() => review('return')}>{evidence ? 'Ask for more evidence' : 'Send back as incomplete'}</Button>
             </div>
             {!evidence && <p className="text-xs text-muted-foreground">Non-Standard is a result: the centre must act and send evidence. Send back only if the form can’t be reviewed as it is.</p>}
           </Section>

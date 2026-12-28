@@ -18,7 +18,7 @@ const SECTIONS = [
     ['Bathrooms', 'Are they suitable and nearby?'],
     ['Test Room(s)', 'Is it quiet, private, comfortable and lockable? Can anyone see or hear in?'],
     ['Test Room Equipment', 'Is it good enough for high-stakes testing? Are the power and internet reliable?'],
-    ['Health & Safety Policy', 'Is an up-to-date, signed policy on display? Are drills and safety checks recorded? Attach a copy of the policy below.'],
+    ['Health & Safety Policy', 'Is an up-to-date, signed policy on display? Are drills and safety checks recorded? If the policy is new or has changed since the last audit, attach a copy below.'],
   ] },
   { id: 'A', title: 'TEAC administration: the Administrator…', items: [
     ['accesses TEAC Portal to complete test booking.', 'Check a sample of past bookings.'],
