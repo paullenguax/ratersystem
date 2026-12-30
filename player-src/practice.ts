@@ -4,7 +4,11 @@ import { loadItems, loadTheme, loadFlags } from './shared/dataSource'
 import { applyTheme } from './shared/applyTheme'
 import { renderInlineMarkup, renderScriptText } from './shared/markup'
 import { preloadMediaToBlobs, applyMediaBlobs } from './shared/preloadMedia'
-import teacLogo from './assets/teac-logo.png'
+import { renderMonitor } from './shared/candidateView'
+import {
+  BRANDED_KINDS, modeFor, setMode, renderProgress, setCandidateName,
+  setSlideTimerText, brandLogoStrip, addProceedButton, syncProceedButton, renderEndCard,
+} from './shared/playerChrome'
 
 // Self-service practice/sample player — the third and simplest of the three
 // player-src entry points. Mirrors the real exam's two-window shape (this
@@ -35,7 +39,6 @@ import teacLogo from './assets/teac-logo.png'
 // Practice version) keeps them too, gated, so an interlocutor rehearses the
 // whole flow — see trainingRun below.
 const SKIPPED_KINDS = new Set(['test_data_confirm'])
-const BRANDED_KINDS = new Set(['accept_reject_test', 'test_data_confirm', 'admin_checklist'])
 
 // Set once flags.json resolves, before the first render. A training run
 // dresses the sample player up to feel like a real Live sitting: the
@@ -306,11 +309,16 @@ function createAudioControls(
   countLabel.className = 'audio-count'
 
   const playBtn = document.createElement('button')
+  playBtn.className = 'audio-btn audio-play'
   playBtn.textContent = '▶ Play'
+  playBtn.title = 'Play'
   const pauseBtn = document.createElement('button')
+  pauseBtn.className = 'audio-btn audio-pause'
   pauseBtn.textContent = 'Pause'
   const stopBtn = document.createElement('button')
+  stopBtn.className = 'audio-btn audio-stop'
   stopBtn.textContent = 'Stop'
+  stopBtn.title = 'Stop'
 
   // Just the ↻ glyph, no label — the override isn't something to advertise.
   const againBtn = document.createElement('button')
@@ -327,6 +335,8 @@ function createAudioControls(
     pauseBtn.disabled = !isActive
     stopBtn.disabled = !isActive
     pauseBtn.textContent = isActive && audio.paused ? 'Resume' : 'Pause'
+    pauseBtn.title = pauseBtn.textContent
+    pauseBtn.classList.toggle('audio-resume', isActive && audio.paused)
     indicator.classList.toggle('playing', isActive && !audio.paused)
     indicator.classList.toggle('paused', isActive && audio.paused)
     const count = playCounts.get(clip.url) ?? 0
@@ -510,10 +520,6 @@ function openZoom(source: HTMLImageElement) {
   })
 }
 
-function imageLabel(index: number): string {
-  return String.fromCharCode(65 + index)
-}
-
 // --- Preview content (an upcoming Part's topic/questions, shown ahead of time) ---
 function renderPreviewContent(card: HTMLElement, entries: NonNullable<StorylineItem['previewContent']>) {
   let lastPartNumber: number | undefined
@@ -660,7 +666,7 @@ function runPrepCountdown(seconds: number, then?: () => void) {
   if (!el) return
   el.hidden = false
   el.classList.remove('exam-timer-done', 'exam-timer-ready')
-  el.textContent = `Prep ${formatTime(slideTimerRemaining)}`
+  setSlideTimerText(el, 'Preparation', slideTimerRemaining)
   logEvent('timer_started', `prep — ${seconds}s`)
   slideTimerHandle = window.setInterval(() => {
     slideTimerRemaining--
@@ -670,12 +676,12 @@ function runPrepCountdown(seconds: number, then?: () => void) {
       if (then) {
         then()
       } else {
-        el.textContent = 'Prep 00:00'
+        setSlideTimerText(el, 'Preparation', 0)
         el.classList.add('exam-timer-done')
       }
       return
     }
-    el.textContent = `Prep ${formatTime(slideTimerRemaining)}`
+    setSlideTimerText(el, 'Preparation', slideTimerRemaining)
   }, 1000)
 }
 // Response = counts UP (elapsed speaking time), keeps running past the
@@ -686,11 +692,11 @@ function runResponseCountUp(limitSeconds: number) {
   if (!el) return
   el.hidden = false
   el.classList.remove('exam-timer-done', 'exam-timer-ready')
-  el.textContent = `Response ${formatTime(0)}`
+  setSlideTimerText(el, 'Response', 0)
   logEvent('timer_started', `response — soft limit ${limitSeconds}s, counting up`)
   slideTimerHandle = window.setInterval(() => {
     elapsed++
-    el.textContent = `Response ${formatTime(elapsed)}`
+    setSlideTimerText(el, 'Response', elapsed)
     if (elapsed === limitSeconds) logEvent('timer_limit_reached', `response passed ${limitSeconds}s`)
     if (elapsed >= limitSeconds) el.classList.add('exam-timer-done')
   }, 1000)
@@ -712,13 +718,14 @@ function prepareSlideTimer(item: StorylineItem) {
   if (el) {
     el.hidden = false
     el.classList.add('exam-timer-ready')
-    el.textContent = prepSeconds ? `Prep ${formatTime(prepSeconds)}` : `Response ${formatTime(0)}`
+    if (prepSeconds) setSlideTimerText(el, 'Preparation', prepSeconds)
+    else setSlideTimerText(el, 'Response', 0)
   }
   const btn = document.getElementById('slide-timer-btn') as HTMLButtonElement | null
   if (btn) {
     btn.hidden = false
     btn.dataset.state = 'ready'
-    btn.textContent = '▶ Start'
+    btn.textContent = 'Start Timer'
   }
 }
 document.getElementById('slide-timer-btn')?.addEventListener('click', () => {
@@ -727,7 +734,7 @@ document.getElementById('slide-timer-btn')?.addEventListener('click', () => {
   if (btn.dataset.state === 'ready') {
     startPendingSlideTimer()
     btn.dataset.state = 'running'
-    btn.textContent = '↻ Reset'
+    btn.textContent = 'Reset Timer'
   } else {
     prepareSlideTimer(items[currentIndex])
   }
@@ -775,6 +782,7 @@ function updateNavState() {
     else if (audioGateBlocks(item)) blocked = true
   }
   nextBtn.disabled = blocked
+  syncProceedButton()
 }
 
 // --- Training-run pre-test screens (ported from examiner.ts, minus the
@@ -930,12 +938,7 @@ function endSession(message: string) {
   closeZoom()
   const card = document.getElementById('slide-card')
   if (card) {
-    card.innerHTML = ''
-    card.classList.add('session-ended')
-    const msg = document.createElement('div')
-    msg.className = 'session-ended-message'
-    msg.textContent = message
-    card.appendChild(msg)
+    const body = renderEndCard(card, message)
 
     // Training runs aren't one of the candidate-facing tests on the public
     // board — this session shouldn't route back there (and the folder it
@@ -946,7 +949,10 @@ function endSession(message: string) {
       backLink.className = 'session-ended-back'
       backLink.href = BACK_TO_INDEX_URL
       backLink.textContent = '← Back to sample tests'
-      card.appendChild(backLink)
+      const row = document.createElement('div')
+      row.className = 'brand-btn-row'
+      row.appendChild(backLink)
+      body.appendChild(row)
     }
   }
   setNavVisible(false)
@@ -966,15 +972,13 @@ function renderIntro(content: HTMLElement, item: StorylineItem) {
   }
   const note = document.createElement('div')
   note.className = 'practice-intro-note'
-  note.textContent = "This is a sample test for practice — it isn't scored and nothing about this run is recorded. Click Next when you're ready to begin."
+  note.textContent = "This is a sample test for practice — it isn't scored and nothing about this run is recorded. Click Start when you're ready to begin."
   content.appendChild(note)
 }
 
 function renderCurrentSlide() {
   if (sessionEnded) return
   const card = document.getElementById('slide-card')
-  const progressLabel = document.getElementById('progress-label')
-  const progressFill = document.getElementById('progress-fill') as HTMLElement | null
   const notesContent = document.getElementById('notes-content')
   if (!card) return
 
@@ -992,8 +996,9 @@ function renderCurrentSlide() {
   const item = items[currentIndex]
   logEvent('slide_view', `${currentIndex + 1}/${items.length} — "${item.label || item.kind}" (${item.kind})`)
 
-  if (progressLabel) progressLabel.textContent = `Slide ${currentIndex + 1}/${items.length}`
-  if (progressFill) progressFill.style.width = `${((currentIndex + 1) / items.length) * 100}%`
+  renderProgress(items, currentIndex)
+  const mode = modeFor(item)
+  setMode(mode)
 
   card.innerHTML = ''
   const branded = BRANDED_KINDS.has(item.kind)
@@ -1001,13 +1006,7 @@ function renderCurrentSlide() {
 
   let content: HTMLElement = card
   if (branded) {
-    const logoStrip = document.createElement('div')
-    logoStrip.className = 'branded-logo-strip'
-    const logoImg = document.createElement('img')
-    logoImg.src = teacLogo
-    logoImg.alt = 'Test of English for Aeronautical Communication'
-    logoStrip.appendChild(logoImg)
-    card.appendChild(logoStrip)
+    card.appendChild(brandLogoStrip(item.kind === 'accept_reject_test'))
 
     content = document.createElement('div')
     content.className = 'branded-content'
@@ -1024,10 +1023,14 @@ function renderCurrentSlide() {
     if (trainingRun) renderAcceptReject(content, item)
     else renderIntro(content, item)
   } else {
-    const heading = document.createElement('div')
-    heading.className = 'slide-heading'
-    heading.textContent = item.label
-    content.appendChild(heading)
+    // On a prompt screen the slide's name is in the header's progress label
+    // (the live player shows no heading over the script).
+    if (mode !== 'prompt') {
+      const heading = document.createElement('div')
+      heading.className = 'slide-heading'
+      heading.textContent = item.label
+      content.appendChild(heading)
+    }
     renderTextAndAudio(content, item)
     if (item.previewContent?.length) renderPreviewContent(content, item.previewContent)
     // test_data_confirm is booking-only — only reached in a training run
@@ -1035,31 +1038,19 @@ function renderCurrentSlide() {
     // checklist (admin_checklist) is reached in both.
     if (item.kind === 'test_data_confirm') renderTestDataConfirm(content)
     if (item.checklistItems?.length) renderChecklist(content, item.checklistItems)
-
-    const images = item.media?.images
-    if (images?.length) {
-      const thumbRow = document.createElement('div')
-      thumbRow.className = 'exam-thumbs'
-      images.forEach((url, i) => {
-        const thumb = document.createElement('div')
-        thumb.className = 'exam-thumb-wrap'
-        const img = document.createElement('img')
-        img.src = url
-        img.alt = ''
-        img.className = 'exam-thumb'
-        img.addEventListener('click', () => openZoom(img))
-        thumb.appendChild(img)
-        if (images.length > 1) {
-          const tag = document.createElement('span')
-          tag.className = 'exam-thumb-label'
-          tag.textContent = imageLabel(i)
-          thumb.appendChild(tag)
-        }
-        thumbRow.appendChild(thumb)
-      })
-      content.appendChild(thumbRow)
-    }
   }
+
+  // The branded screens carry their button inside the blue card (the nav
+  // row under it is hidden), except a training run's Accept/Reject, which
+  // has its own two.
+  if (branded && !(trainingRun && item.kind === 'accept_reject_test')) {
+    addProceedButton(content, item.kind === 'accept_reject_test' ? 'Start ▶' : (item.nextButtonLabel || 'Continue ▶'))
+  }
+
+  // Pictures and on-screen text are shown in the Notes rail's "Candidate
+  // sees" monitor (click a picture to enlarge it), as in the live player.
+  const monitor = document.getElementById('candidate-monitor')
+  if (monitor) renderMonitor(monitor, items, item.candidateState || undefined, openZoom)
 
   // Training run: on an audio slide still waiting on a recording, offer a
   // working escape hatch — one click moves on, and says plainly in the log
@@ -1097,7 +1088,7 @@ function renderCurrentSlide() {
     nextBtn.classList.toggle('next-btn-prominent', isLast || !!item.nextButtonLabel)
   }
 
-  if (notesContent) notesContent.innerHTML = renderInlineMarkup(item.notes || 'No notes for this slide.')
+  if (notesContent) notesContent.innerHTML = item.notes ? renderInlineMarkup(item.notes) : ''
 
   if (item.startsTestTimer) startGlobalTimer()
   updatePartTimer(item.partNumber)
@@ -1140,7 +1131,10 @@ function applyTrainingChrome() {
 
 Promise.all([loadFlags(), loadItems()]).then(([flags, loaded]) => {
   trainingRun = !!flags.trainingRun
-  if (trainingRun) applyTrainingChrome()
+  if (trainingRun) {
+    applyTrainingChrome()
+    setCandidateName(TRAINING_FIELDS.candidateName)
+  }
   const skipped = trainingRun ? new Set<string>() : SKIPPED_KINDS
   items = loaded.filter(item => !skipped.has(item.kind)).sort((a, b) => a.order - b.order)
   logSessionStart()

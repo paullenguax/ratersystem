@@ -7,13 +7,11 @@ import { renderInlineMarkup, renderScriptText } from './shared/markup'
 import { preloadMediaToBlobs, applyMediaBlobs } from './shared/preloadMedia'
 import { initTelemetry, track } from './shared/telemetry'
 import { callSendStats, callRejectTest } from './shared/wpCallback'
-import teacLogo from './assets/teac-logo.png'
-
-// The first few slides (accept/reject, test data, room-setup checklist) get
-// the old system's branded look — a logo strip + a blue content block —
-// since they're a one-time "getting set up" sequence, not the repeated
-// per-Part flow the rest of the redesign deliberately kept plain/modern.
-const BRANDED_KINDS = new Set(['accept_reject_test', 'test_data_confirm', 'admin_checklist'])
+import { renderMonitor } from './shared/candidateView'
+import {
+  BRANDED_KINDS, modeFor, setMode, renderProgress, setCandidateName, addBadge,
+  setSlideTimerText, brandLogoStrip, addProceedButton, syncProceedButton, renderEndCard,
+} from './shared/playerChrome'
 
 const { sessionId, isPreview, testNumber, centreName, examinerName, candidateName } = getParams()
 // Set (if applicable) once loadFlags() resolves, before the first render —
@@ -258,7 +256,7 @@ function runPrepCountdown(seconds: number, then?: () => void) {
   if (!el) return
   el.hidden = false
   el.classList.remove('exam-timer-done', 'exam-timer-ready')
-  el.textContent = `Prep ${formatTime(slideTimerRemaining)}`
+  setSlideTimerText(el, 'Preparation', slideTimerRemaining)
   slideTimerHandle = window.setInterval(() => {
     slideTimerRemaining--
     if (slideTimerRemaining < 0) {
@@ -266,12 +264,12 @@ function runPrepCountdown(seconds: number, then?: () => void) {
       if (then) {
         then()
       } else {
-        el.textContent = 'Prep 00:00'
+        setSlideTimerText(el, 'Preparation', 0)
         el.classList.add('exam-timer-done')
       }
       return
     }
-    el.textContent = `Prep ${formatTime(slideTimerRemaining)}`
+    setSlideTimerText(el, 'Preparation', slideTimerRemaining)
   }, 1000)
 }
 
@@ -285,10 +283,10 @@ function runResponseCountUp(limitSeconds: number) {
   if (!el) return
   el.hidden = false
   el.classList.remove('exam-timer-done', 'exam-timer-ready')
-  el.textContent = `Response ${formatTime(0)}`
+  setSlideTimerText(el, 'Response', 0)
   slideTimerHandle = window.setInterval(() => {
     elapsed++
-    el.textContent = `Response ${formatTime(elapsed)}`
+    setSlideTimerText(el, 'Response', elapsed)
     if (elapsed >= limitSeconds) el.classList.add('exam-timer-done')
   }, 1000)
 }
@@ -312,13 +310,14 @@ function prepareSlideTimer(item: StorylineItem) {
     el.hidden = false
     el.classList.add('exam-timer-ready')
     // Prep shows its starting value; Response starts from 0 (it counts up).
-    el.textContent = prepSeconds ? `Prep ${formatTime(prepSeconds)}` : `Response ${formatTime(0)}`
+    if (prepSeconds) setSlideTimerText(el, 'Preparation', prepSeconds)
+    else setSlideTimerText(el, 'Response', 0)
   }
   const btn = document.getElementById('slide-timer-btn') as HTMLButtonElement | null
   if (btn) {
     btn.hidden = false
     btn.dataset.state = 'ready'
-    btn.textContent = '▶ Start'
+    btn.textContent = 'Start Timer'
   }
 }
 
@@ -328,7 +327,7 @@ document.getElementById('slide-timer-btn')?.addEventListener('click', () => {
   if (btn.dataset.state === 'ready') {
     startPendingSlideTimer()
     btn.dataset.state = 'running'
-    btn.textContent = '↻ Reset'
+    btn.textContent = 'Reset Timer'
   } else {
     prepareSlideTimer(items[currentIndex])
   }
@@ -399,11 +398,16 @@ function createAudioControls(clip: { label: string; url: string; maxPlays?: numb
   countLabel.className = 'audio-count'
 
   const playBtn = document.createElement('button')
+  playBtn.className = 'audio-btn audio-play'
   playBtn.textContent = '▶ Play'
+  playBtn.title = 'Play'
   const pauseBtn = document.createElement('button')
+  pauseBtn.className = 'audio-btn audio-pause'
   pauseBtn.textContent = 'Pause'
   const stopBtn = document.createElement('button')
+  stopBtn.className = 'audio-btn audio-stop'
   stopBtn.textContent = 'Stop'
+  stopBtn.title = 'Stop'
 
   // Deliberately just the ↻ glyph, no label — the override is available but
   // not advertised (playing past the limit is a flagged event).
@@ -421,6 +425,8 @@ function createAudioControls(clip: { label: string; url: string; maxPlays?: numb
     pauseBtn.disabled = !isActive
     stopBtn.disabled = !isActive
     pauseBtn.textContent = isActive && audio.paused ? 'Resume' : 'Pause'
+    pauseBtn.title = pauseBtn.textContent
+    pauseBtn.classList.toggle('audio-resume', isActive && audio.paused)
     indicator.classList.toggle('playing', isActive && !audio.paused)
     indicator.classList.toggle('paused', isActive && audio.paused)
     const count = playCounts.get(clip.url) ?? 0
@@ -556,12 +562,6 @@ function openZoom(source: HTMLImageElement) {
     clone.style.width = `${targetW}px`
     clone.style.height = `${targetH}px`
   })
-}
-
-// A, B, C… labels for multi-image slides (e.g. Part 4's two pictures) so
-// everyone can unambiguously refer to "picture A" vs "picture B".
-function imageLabel(index: number): string {
-  return String.fromCharCode(65 + index)
 }
 
 // Renders a slide's script text and its audio clip(s) together. By default
@@ -814,14 +814,7 @@ function endSession(message: string) {
   if (checklistAudio) { checklistAudio.pause(); checklistAudio = null }
   closeZoom()
   const card = document.getElementById('slide-card')
-  if (card) {
-    card.innerHTML = ''
-    card.classList.add('session-ended')
-    const msg = document.createElement('div')
-    msg.className = 'session-ended-message'
-    msg.textContent = message
-    card.appendChild(msg)
-  }
+  if (card) renderEndCard(card, message)
   setNavVisible(false)
   logEvent(message)
 }
@@ -1015,13 +1008,12 @@ function updateNavState() {
   // through freely.
   const mediaGate = !isPreview && !!item?.startsTestTimer && mediaState !== 'ready' && !startWaived
   nextBtn.disabled = mediaGate || (!bypassesGating() && (!allPlayed || !checklistDone || !testDataDone))
+  syncProceedButton()
 }
 
 function renderCurrentSlide() {
   if (sessionEnded) return
   const card = document.getElementById('slide-card')
-  const progressLabel = document.getElementById('progress-label')
-  const progressFill = document.getElementById('progress-fill') as HTMLElement | null
   const notesContent = document.getElementById('notes-content')
   if (!card) return
 
@@ -1041,8 +1033,9 @@ function renderCurrentSlide() {
 
   track('slide_view', { index: currentIndex, label: item.label, kind: item.kind })
 
-  if (progressLabel) progressLabel.textContent = `Slide ${currentIndex + 1}/${items.length}`
-  if (progressFill) progressFill.style.width = `${((currentIndex + 1) / items.length) * 100}%`
+  renderProgress(items, currentIndex)
+  const mode = modeFor(item)
+  setMode(mode)
 
   card.innerHTML = ''
   const branded = BRANDED_KINDS.has(item.kind)
@@ -1050,53 +1043,26 @@ function renderCurrentSlide() {
 
   let content: HTMLElement = card
   if (branded) {
-    const logoStrip = document.createElement('div')
-    logoStrip.className = 'branded-logo-strip'
-    const logoImg = document.createElement('img')
-    logoImg.src = teacLogo
-    logoImg.alt = 'Test of English for Aeronautical Communication'
-    logoStrip.appendChild(logoImg)
-    card.appendChild(logoStrip)
-
+    card.appendChild(brandLogoStrip(item.kind === 'accept_reject_test'))
     content = document.createElement('div')
     content.className = 'branded-content'
     card.appendChild(content)
   }
 
-  const heading = document.createElement('div')
-  heading.className = 'slide-heading'
-  heading.textContent = item.label
-  content.appendChild(heading)
+  // On a prompt screen the slide's name is in the header's progress label
+  // (the live player shows no heading over the script).
+  if (mode !== 'prompt') {
+    const heading = document.createElement('div')
+    heading.className = 'slide-heading'
+    heading.textContent = item.label
+    content.appendChild(heading)
+  }
 
   renderTextAndAudio(content, item, () => { updateNavState() })
 
   if (item.previewContent?.length) renderPreviewContent(content, item.previewContent)
   if (item.checklistItems?.length) renderChecklist(content, item.checklistItems)
   if (item.kind === 'test_data_confirm') renderTestDataConfirm(content)
-
-  const images = item.media?.images
-  if (images?.length) {
-    const thumbRow = document.createElement('div')
-    thumbRow.className = 'exam-thumbs'
-    images.forEach((url, i) => {
-      const thumb = document.createElement('div')
-      thumb.className = 'exam-thumb-wrap'
-      const img = document.createElement('img')
-      img.src = url
-      img.alt = ''
-      img.className = 'exam-thumb'
-      img.addEventListener('click', () => openZoom(img))
-      thumb.appendChild(img)
-      if (images.length > 1) {
-        const tag = document.createElement('span')
-        tag.className = 'exam-thumb-label'
-        tag.textContent = imageLabel(i)
-        thumb.appendChild(tag)
-      }
-      thumbRow.appendChild(thumb)
-    })
-    content.appendChild(thumbRow)
-  }
 
   refreshClipButtons()
 
@@ -1105,7 +1071,13 @@ function renderCurrentSlide() {
     renderAcceptReject(content, item)
   } else {
     setNavVisible(true)
+    if (branded) addProceedButton(content, item.nextButtonLabel || 'Continue ▶')
   }
+
+  // Pictures and on-screen text are shown in the Notes rail's "Candidate
+  // sees" monitor (click a picture to enlarge it), as in the live player.
+  const monitor = document.getElementById('candidate-monitor')
+  if (monitor) renderMonitor(monitor, items, item.candidateState || undefined, openZoom)
 
   const isLast = currentIndex >= items.length - 1
   const nextBtn = document.getElementById('next-btn') as HTMLButtonElement | null
@@ -1114,7 +1086,7 @@ function renderCurrentSlide() {
     nextBtn.classList.toggle('next-btn-prominent', isLast || !!item.nextButtonLabel)
   }
 
-  if (notesContent) notesContent.innerHTML = renderInlineMarkup(item.notes || 'No notes for this slide.')
+  if (notesContent) notesContent.innerHTML = item.notes ? renderInlineMarkup(item.notes) : ''
 
   if (item.startsTestTimer) startGlobalTimer()
   updatePartTimer(item.partNumber)
@@ -1174,13 +1146,11 @@ document.getElementById('notes-close')?.addEventListener('click', () => {
 loadTheme().then(applyTheme)
 
 function showUngatedBadge() {
-  const header = document.querySelector('.exam-header')
-  if (!header) return
-  const badge = document.createElement('span')
-  badge.className = 'ungated-badge'
-  badge.textContent = 'UNGATED — confirmation gating skipped'
-  header.appendChild(badge)
+  addBadge('Ungated · confirmation gating skipped', 'exam-badge-ungated')
 }
+
+if (isPreview) addBadge('Preview', 'exam-badge-preview')
+setCandidateName(candidateName)
 
 // Flags load in parallel with items — both need to be settled before the
 // first render, since updateNavState() (called from renderCurrentSlide())

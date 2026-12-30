@@ -1,6 +1,6 @@
-/* Candidate-screen "polaroid" panel styling, ported from the old system's
-   teac.css (Storyline-Replacement/teac.css) to keep the look familiar to
-   examiners. */
+/* Player shell styles: candidate window first (the "polaroid" panels,
+   ported from the old system's teac.css), then the examiner/practice
+   players, laid out to match the live WordPress player package. */
 
 /* Lenguax brand fonts (2026-12-30): Source Sans 3 for text, Montserrat for
    headings — the same files and families as the WordPress TEAC player
@@ -37,9 +37,9 @@
 
 body {
   margin: 0;
-  font-family: 'LX Source Sans', system-ui, sans-serif;
-  color: #1f2933;
-  background: #f3f7fa;
+  font-family: var(--lx-font);
+  color: var(--lx-text);
+  background: var(--lx-page);
 }
 
 .slide-heading,
@@ -47,7 +47,7 @@ body {
 .test-display-name,
 .session-ended-message,
 .notes-panel-header h2 {
-  font-family: 'LX Montserrat', 'LX Source Sans', system-ui, sans-serif;
+  font-family: var(--lx-font-heading);
 }
 
 /* The candidate window is what's shown to the candidate on a second
@@ -198,59 +198,96 @@ div.polaroid {
   margin-bottom: 0.35em;
 }
 
+/* ===================================================================
+   Examiner + practice players (examiner.html / practice.html).
+   Laid out to match the live WordPress player package ("Lenguax blue &
+   white", 2.0.x): header with the TEAC logo, segmented progress and the
+   candidate's name; the script in a white card; a Notes rail with the
+   "Candidate sees" monitor; branded blue cards for the setup and end
+   screens. The screen mode (shared/playerChrome.ts) is a class on
+   .examiner-shell. Colours that the Template Editor's Theme panel can set
+   still read var(--accent-color) / --logo-height / --slide-max-width /
+   --slide-min-height.
+   =================================================================== */
+
+body.player-body {
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+body.player-body *,
+body.player-body *::before,
+body.player-body *::after {
+  box-sizing: border-box;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Badges and the connection dot: small pills, top centre. */
+.exam-badges {
+  position: fixed;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font: 600 11px/1.6 var(--lx-font);
+  letter-spacing: 0.02em;
+}
+
+.exam-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.exam-badge-ungated { color: #92400e; background: #fef3c7; border-color: #fcd34d; }
+.exam-badge-preview { color: #444; background: #eee; border-color: #ccc; }
+
 #internet-status {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+  background: #999;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9);
+}
+
+/* The candidate window keeps its dot in the corner, clear of the pictures. */
+body.candidate-view #internet-status {
   position: fixed;
   top: 10px;
   right: 10px;
   width: 14px;
   height: 14px;
-  border-radius: 50%;
-  background: #999;
-  /* A white ring so the dot stays visible now that images fill the window
-     right up to the corner. */
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85);
   z-index: 10000;
 }
 
-/* Examiner control view only */
-
-.examiner-shell {
-  max-width: var(--slide-max-width, 1560px);
-  margin: 0 auto;
-  padding: 24px;
-}
-
-/* The main player column (slide + its nav buttons) on the left, docked
-   Notes as a full-height rail on the right. The Back / Open candidate /
-   Next buttons sit under the slide card only — not spanning the notes. */
-.exam-body {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
-}
-
-.exam-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* Progress / warning strip while every recording + picture is being
-   fetched into memory ahead of "START TEST". */
+/* Media caching banner, floating top centre. */
 .media-preload {
-  margin-bottom: 14px;
-  padding: 8px 14px;
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  max-width: min(900px, 92vw);
+  padding: 8px 16px;
   border-radius: 8px;
-  font-size: 0.85rem;
-  background: #eef3f7;
-  color: var(--accent-color, #00528c);
+  font-size: 14px;
+  background: var(--lx-blue-wash);
+  color: var(--accent-color, var(--lx-blue));
   border: 1px solid #cfe0ec;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
 }
 
-.media-preload[hidden] {
-  display: none;
-}
+.media-preload[hidden] { display: none; }
 
 .media-preload-warn {
   background: #fef3c7;
@@ -260,190 +297,106 @@ div.polaroid {
 
 .media-preload button {
   margin-left: 6px;
-  padding: 2px 10px;
-  font-size: 0.8rem;
+  padding: 3px 12px;
+  font-size: 13px;
   border: 1px solid currentColor;
-  border-radius: 5px;
+  border-radius: 6px;
   background: #fff;
   color: inherit;
 }
 
-.notes-panel {
-  flex: 0 0 316px;
-  position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 32px);
-  overflow-y: auto;
-  background: #fbfbfc;
-  border: 1px solid #ddd;
-  border-radius: 8px;
-  padding: 16px 18px;
-}
+/* ---------------- Page shell ---------------- */
 
-.notes-panel-header {
+.examiner-shell {
+  max-width: var(--slide-max-width, 1560px);
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 24px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
+  flex-direction: column;
+  gap: 16px;
 }
 
-.notes-panel-header h2 {
-  font-size: 0.95rem;
-  margin: 0;
-  color: #444;
+.exam-body {
+  display: flex;
+  align-items: stretch;
+  gap: 20px;
 }
 
-.notes-panel-header button {
-  border: 1px solid #ccc;
-  border-radius: 6px;
-  background: white;
-  padding: 4px 10px;
-  font-size: 0.8rem;
-  color: #555;
+.exam-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
-/* Notes hidden — the panel collapses and the header "Notes" button
-   (normally hidden) comes back to reopen it. */
-.examiner-shell.notes-hidden .notes-panel {
-  display: none;
-}
-
-.notes-toggle {
-  display: none;
-}
-
-.examiner-shell.notes-hidden .notes-toggle {
-  display: inline-block;
-}
-
-@media (max-width: 1040px) {
-  .exam-body {
-    flex-direction: column;
-  }
-  .notes-panel {
-    flex-basis: auto;
-    width: 100%;
-    position: static;
-    max-height: none;
-  }
-}
+/* ---------------- Header ---------------- */
 
 .exam-header {
   display: flex;
   align-items: center;
-  gap: 16px;
-  margin-bottom: 16px;
+  flex-wrap: wrap;
+  gap: 12px 20px;
 }
 
 .exam-logo {
-  /* Horizontal wordmark: 40px tall ≈ 145px wide, just over the brand
-     guidelines' 140px on-screen minimum. */
   height: 40px;
   width: auto;
-  flex-shrink: 0;
+  flex: none;
 }
 
 .exam-progress {
   flex: 1;
-}
-
-/* Shown only when flags.json's `ungated: true` was exported for this
-   Version — a visual reminder that the usual audio/checklist/test-data
-   confirmation gating is skipped, so nobody mistakes this run for a
-   fully-gated real exam. See examiner.ts's showUngatedBadge(). */
-.ungated-badge {
-  flex-shrink: 0;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: #92400e;
-  background: #fef3c7;
-  border: 1px solid #fcd34d;
-  white-space: nowrap;
+  min-width: 200px;
 }
 
 .exam-progress-label {
-  font-size: 0.85rem;
-  color: #666;
-  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--lx-muted);
+  margin-bottom: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .exam-progress-bar {
+  display: flex;
+  gap: 3px;
   height: 6px;
-  border-radius: 3px;
-  background: #e5e5e5;
-  overflow: hidden;
 }
 
-.exam-progress-fill {
-  height: 100%;
-  background: var(--accent-color, #00528c);
-  transition: width 0.2s ease;
+.exam-progress-bar span {
+  flex: 1;
+  background: #e2e6ea;
 }
+
+.exam-progress-bar span:first-child { border-radius: 3px 0 0 3px; }
+.exam-progress-bar span:last-child { border-radius: 0 3px 3px 0; }
+.exam-progress-bar span.done { background: var(--accent-color, var(--lx-blue)); }
 
 .exam-timers {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
 }
 
 .exam-timer {
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #eef3f7;
-  color: var(--accent-color, #00528c);
+  background: var(--lx-blue-wash);
+  color: var(--accent-color, var(--lx-blue));
 }
 
-/* Elapsed time in the current Part (Part 1 / Part 4 especially) — a
-   distinct green so it doesn't read as the whole-test clock or the
-   per-slide prep/response countdown. */
+.exam-timer[hidden] { display: none; }
+
+/* Elapsed time in the current Part (Parts 1 and 4) — green so it doesn't
+   read as the whole-test clock. */
 .exam-timer-part {
-  background: #e8f3ec;
+  background: var(--lx-green-wash);
   color: #1f6b3a;
-}
-
-.exam-timer-slide {
-  background: #fdf3e2;
-  color: #8a5a00;
-}
-
-/* Prep/response countdown shown but not yet started — dimmed so it reads
-   as "ready", waiting on the ▶ Start button. */
-.exam-timer-ready {
-  opacity: 0.55;
-}
-
-.exam-timer-done {
-  background: #fbe4e4;
-  color: #b00020;
-}
-
-/* Start / Reset control for the per-slide prep/response countdown — the
-   interlocutor triggers it at the scripted "...starting now", so it never
-   runs out before they've finished the instruction. */
-.exam-timer-btn {
-  font: inherit;
-  font-size: 0.85rem;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid #8a5a00;
-  background: #fff;
-  color: #8a5a00;
-  cursor: pointer;
-}
-
-.notes-toggle {
-  border: 1px solid #ccc;
-  border-radius: 6px;
-  background: white;
-  padding: 6px 12px;
 }
 
 .volume-control {
@@ -454,13 +407,13 @@ div.polaroid {
 
 .volume-control input[type='range'] {
   width: 90px;
+  accent-color: var(--accent-color, var(--lx-blue));
 }
 
 .candidate-status {
   position: relative;
   border: none;
   background: none;
-  cursor: pointer;
   font-size: 1.4rem;
   line-height: 1;
   padding: 4px;
@@ -475,75 +428,120 @@ div.polaroid {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #b00020;
+  background: var(--lx-red);
   border: 2px solid white;
 }
 
-.candidate-status.open::after {
-  background: #2e7d32;
+.candidate-status.open::after { background: var(--lx-green); }
+
+.notes-toggle {
+  display: none;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  background: white;
+  padding: 6px 12px;
+}
+
+.examiner-shell.notes-hidden .notes-toggle { display: inline-block; }
+
+.exam-cand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.25;
+  font-size: 15px;
+}
+
+.exam-cand[hidden] { display: none; }
+
+.exam-cand span {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--lx-muted);
+}
+
+/* ---------------- Slide card ---------------- */
+
+/* The white card: the script (#slide-card) and, on a timed slide, the big
+   timer under it. */
+.slide-frame {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: var(--slide-min-height, max(420px, calc(100vh - 200px)));
+  background: var(--lx-card);
+  border: 1px solid var(--lx-border);
+  border-radius: 10px;
+  overflow: hidden;
 }
 
 .slide-card {
-  min-height: var(--slide-min-height, 700px);
-  border: 1px solid #ddd;
-  border-radius: 10px;
-  background: white;
-  padding: 36px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 36px 40px;
   display: flex;
   flex-direction: column;
   gap: 16px;
   overflow-y: auto;
 }
 
-/* The first few "getting set up" slides (accept/reject, test data,
-   checklist) get the old system's branded look — a white logo strip over
-   a blue content block — inside the same card shape as everything else. */
-.slide-card.branded {
-  padding: 0;
-  gap: 0;
-  overflow: hidden;
-}
-
-.branded-logo-strip {
-  padding: 20px 36px;
-  border-bottom: 4px solid #dce6ee;
-  text-align: center;
-}
-
-.branded-logo-strip img {
-  height: var(--logo-height, 84px);
-}
-
-.branded-content {
-  background: var(--accent-color, #00528c);
-  color: white;
-  padding: 36px;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.branded-content .slide-heading,
-.branded-content .test-display-name {
-  color: white;
-}
-
-.branded-content .test-data-field span {
-  color: #dce6ee;
-}
-
-/* The setup screens sit on a solid blue block — keep their scripted line
-   white/upright, not the royal-blue italic used for spoken lines elsewhere. */
-.branded-content .slide-text {
-  color: white;
-  font-style: normal;
-}
+/* Script sits in the middle of the card when it's short, as in the live
+   player (auto margins rather than justify-content so a long script still
+   scrolls from the top). */
+.mode-prompt .slide-card > :first-child { margin-top: auto; }
+.mode-prompt .slide-card > :last-child { margin-bottom: auto; }
 
 .slide-heading {
   font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--accent-color, var(--lx-blue));
+}
+
+/* What the interlocutor says aloud: royal-blue italic. Stage directions
+   (things to DO): upright black. */
+.slide-text {
+  white-space: pre-wrap;
+  font-size: 19px;
+  line-height: 1.6;
+  color: var(--lx-spoken);
+  font-style: italic;
+}
+
+.slide-text + .slide-text,
+.slide-text + .audio-controls,
+.audio-controls + .slide-text,
+.audio-controls + .audio-controls {
+  margin-top: 0.6em;
+}
+
+.slide-text .stage-direction {
+  color: #000;
+  font-style: normal;
   font-weight: 600;
-  color: var(--accent-color, #00528c);
+}
+
+.slide-text strong { color: #000; }
+
+.slide-text .script-questions {
+  margin: 1em 0 0.4em;
+  padding-left: 1.6em;
+  list-style: none;
+}
+
+.slide-text .script-questions li {
+  position: relative;
+  margin: 0.2em 0;
+}
+
+.slide-text .script-questions li::before,
+.preview-questions li::before {
+  content: '•';
+  position: absolute;
+  left: -1.1em;
+  color: #000;
+  font-style: normal;
+  font-weight: 700;
 }
 
 /* Practice player's intro disclaimer — plain body text, not a spoken line. */
@@ -553,397 +551,369 @@ div.polaroid {
   font-size: 1.05rem;
 }
 
-/* What the interlocutor says aloud — royal blue + italic, distinct from the
-   black "instructions to interlocutor" in the notes drawer. Matches the old
-   Storyline convention (.prompts vs .instructions). */
-.slide-text {
-  white-space: pre-wrap;
-  line-height: 1.6;
-  font-size: 1.05rem;
-  color: #00107a;
-  font-style: italic;
-}
+/* ---------------- Big prep / response timer ---------------- */
 
-/* Breathing room between one scripted block and the next (and around the
-   audio console that sits between them) so the interlocutor can see at a
-   glance where "say this now" ends and "say this next" begins. Each
-   segment is rendered as its own .slide-text / .audio-controls element, so
-   spacing the transitions is enough — no need to touch the heading or
-   preview rhythm above. */
-.slide-text + .slide-text,
-.slide-text + .audio-controls,
-.audio-controls + .slide-text,
-.audio-controls + .audio-controls {
-  margin-top: 1.4em;
-}
-
-/* A `[ bracketed ]` stage direction inside script text — something to DO,
-   not say. Upright and black so italic blue stays reserved for spoken
-   words. Matches the old Storyline `.instructions` look. */
-.slide-text .stage-direction {
-  color: #000;
-  font-style: normal;
-  font-weight: 600;
-}
-
-.branded-content .slide-text .stage-direction {
-  color: white;
-  font-weight: 400;
-}
-
-/* Question lists inside the script — a real bulleted list rather than the
-   literal "- " the resolver emits. The question text stays blue italic
-   (it's still read aloud); only the bullet marker is black, drawn as a
-   hanging ::before so its colour is independent of the text. */
-.slide-text .script-questions {
-  margin: 1em 0 0.2em;
-  padding-left: 1.5em;
-  list-style: none;
-}
-
-.slide-text .script-questions li {
-  position: relative;
-  margin: 0.15em 0;
-}
-
-.slide-text .script-questions li::before {
-  content: "•";
-  position: absolute;
-  left: -1.1em;
-  color: #000;
-  font-style: normal;
-  font-weight: 700;
-}
-
-.preview-part-heading {
-  margin-top: 24px;
-  padding-bottom: 4px;
-  border-bottom: 2px solid var(--accent-color, #00528c);
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--accent-color, #00528c);
-}
-
-.preview-entry {
-  margin-top: 16px;
-}
-
-/* Preview questions read like the questions on every other slide — blue
-   italic, normal weight (not bold), so the interlocutor sees one
-   consistent "spoken question" style throughout. */
-.preview-highlight {
-  font-weight: 400;
-  font-style: italic;
-  color: #00107a;
-  white-space: pre-wrap;
-}
-
-/* The topic is a category label, not something read aloud — keep it black,
-   and give it a little weight so it still reads as a heading over its
-   questions. */
-.preview-highlight.preview-topic {
-  color: #000;
-  font-weight: 600;
-}
-
-.preview-questions {
-  margin: 4px 0 0;
-  padding-left: 1.5em;
-  list-style: none;
-}
-
-/* Black bullet, blue question text — same treatment as the in-script
-   question lists (.script-questions). */
-.preview-questions li {
-  position: relative;
-}
-
-.preview-questions li::before {
-  content: "•";
-  position: absolute;
-  left: -1.1em;
-  color: #000;
-  font-style: normal;
-  font-weight: 700;
-}
-
-.checklist {
+.slide-timer-row {
+  flex: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-
-.checklist-item {
-  display: flex;
   align-items: center;
-  gap: 12px;
-  font-size: 1.05rem;
-  font-weight: 600;
-}
-
-.checklist-item-label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  cursor: pointer;
-  flex: 1;
-}
-
-.checklist-item-label input {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-}
-
-.checklist-action {
-  flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(255, 255, 255, 0.15);
-  color: inherit;
-  font-size: 1.15rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.checklist-action:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.test-data-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 420px;
-}
-
-.test-data-field {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.test-data-field span {
-  width: 140px;
-  flex-shrink: 0;
-  font-weight: 600;
-  color: #444;
-}
-
-.test-data-field strong {
-  flex: 1;
-  font-weight: 700;
-}
-
-.test-data-agree {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  margin-top: 4px;
-}
-
-.test-data-agree input {
-  width: 18px;
-  height: 18px;
-}
-
-.test-display-name {
-  font-size: 1.6rem;
-  font-weight: 700;
-  color: var(--accent-color, #00528c);
-  text-align: center;
-  margin: 8px 0;
-}
-
-.accept-reject-buttons {
-  display: flex;
   gap: 16px;
-  justify-content: center;
-  margin-top: 16px;
+  padding: 0 40px 32px;
 }
 
-.accept-reject-buttons button {
-  padding: 14px 24px;
-  border-radius: 6px;
-  font-size: 1.05rem;
-  font-weight: 700;
-  border: none;
-  cursor: pointer;
-}
+.slide-timer-row:not(:has(> :not([hidden]))) { display: none; }
 
-.accept-btn {
-  background: #2e7d32;
-  color: white;
-}
-
-.reject-btn {
-  background: #b00020;
-  color: white;
-}
-
-.session-ended {
-  align-items: center;
-  justify-content: center;
-}
-
-.session-ended-message {
-  font-size: 1.3rem;
-  font-weight: 700;
-  color: #b00020;
+.slide-bigtimer {
+  width: 100%;
+  max-width: 560px;
+  padding: 18px 20px 22px;
+  border-radius: 12px;
   text-align: center;
+  background: var(--lx-amber-wash);
+  color: var(--lx-amber);
 }
 
-/* Practice player only — examiner.ts's endSession() never adds this link,
-   since a real exam ends with an examiner already there to handle what's
-   next, not a solo visitor who needs somewhere to go. */
-.session-ended-back {
-  display: inline-block;
-  padding: 12px 24px;
-  background: var(--accent-color, #00528c);
-  color: white;
-  border-radius: 6px;
-  text-decoration: none;
-  font-weight: 600;
-}
+.slide-bigtimer[hidden],
+.slide-timer-btn[hidden] { display: none; }
 
-.session-ended-back:hover {
-  opacity: 0.9;
-}
-
-.exam-thumbs {
-  display: flex;
-  gap: 16px;
-}
-
-.exam-thumb-wrap {
-  position: relative;
-  display: inline-block;
-}
-
-.exam-thumb {
-  max-height: 200px;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  object-fit: contain;
-  cursor: zoom-in;
+.slide-bigtimer .bt-label {
   display: block;
-}
-
-.exam-thumb-label {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  background: rgba(0, 82, 140, 0.85);
-  color: white;
+  font-size: 13px;
   font-weight: 700;
-  font-size: 0.8rem;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  display: flex;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.slide-bigtimer .bt-digits {
+  display: block;
+  font-size: clamp(56px, 7vw, 96px);
+  font-weight: 700;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.slide-bigtimer small {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  margin: 0 14px 0 4px;
+}
+
+/* Shown but not started — waiting on Start Timer. */
+.slide-bigtimer.exam-timer-ready { opacity: 0.6; }
+
+.slide-bigtimer.exam-timer-done {
+  background: var(--lx-red-wash);
+  color: var(--lx-red);
+}
+
+.slide-timer-btn {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-}
-
-.exam-zoom-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  z-index: 9500;
-}
-
-.exam-zoom-clone {
-  position: fixed;
-  z-index: 9600;
+  gap: 10px;
+  min-height: 46px;
+  padding: 8px 22px;
   border-radius: 8px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
-  transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease;
-  cursor: zoom-out;
-  object-fit: contain;
-  background: white;
+  border: 2px solid var(--lx-amber);
+  background: #fff;
+  color: var(--lx-amber);
+  font-weight: 700;
+  font-size: 16px;
 }
+
+.slide-timer-btn::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.slide-timer-btn:hover { background: var(--lx-amber-wash); }
+
+/* ---------------- Back / Next ---------------- */
 
 .slide-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: 16px;
+  gap: 12px;
 }
 
 .slide-nav button {
+  min-height: 48px;
+  padding: 10px 22px;
+  border-radius: 8px;
   border: 1px solid #ccc;
-  border-radius: 6px;
-  background: white;
-  padding: 8px 16px;
+  background: #fff;
+  color: var(--lx-text);
+  font-weight: 600;
 }
 
+.slide-nav button:hover:not(:disabled) { background: #f0f0f0; }
+
 .slide-nav button:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: default;
 }
 
-.slide-nav #next-btn {
-  background: var(--accent-color, #00528c);
-  color: white;
-  border-color: var(--accent-color, #00528c);
+.slide-nav #open-candidate {
+  font-weight: 400;
+  color: var(--lx-muted);
 }
 
+.slide-nav #next-btn {
+  min-width: 180px;
+  background: var(--accent-color, var(--lx-blue));
+  border-color: var(--accent-color, var(--lx-blue));
+  color: #fff;
+  font-weight: 700;
+}
+
+.slide-nav #next-btn:hover:not(:disabled) { background: var(--lx-blue-dark); }
+
 .slide-nav #next-btn:disabled {
+  opacity: 1;
   background: #cbd8e2;
   border-color: #cbd8e2;
   color: #6d7c88;
 }
 
 .slide-nav #next-btn.next-btn-prominent {
-  flex: 1;
-  padding: 16px;
-  font-size: 1.2rem;
-  font-weight: 700;
+  min-height: 60px;
+  font-size: 20px;
   letter-spacing: 0.05em;
 }
 
-/* Instructions to the interlocutor — black, to contrast with the royal-blue
-   italic spoken lines (.slide-text). Lives in the docked .notes-panel. */
+/* ---------------- Notes rail ---------------- */
+
+.notes-panel {
+  flex: 0 0 340px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 120px);
+  position: sticky;
+  top: 16px;
+  background: #fbfbfc;
+  border: 1px solid var(--lx-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.notes-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--lx-border);
+}
+
+.notes-panel-header h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #444;
+}
+
+.notes-panel-header button {
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  background: white;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: #555;
+}
+
+.notes-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 18px 20px;
+}
+
+.examiner-shell.notes-hidden .notes-panel { display: none; }
+
+/* Instructions to the interlocutor — black, against the royal-blue italic
+   spoken lines. */
 #notes-content {
   white-space: pre-wrap;
+  font-size: 15px;
   line-height: 1.6;
   color: #000;
-  font-size: 0.95rem;
 }
+
+.notes-subtitle {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lx-muted);
+  margin-bottom: 8px;
+}
+
+.monitor-block {
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px dashed var(--lx-border);
+}
+
+.monitor-block:empty { display: none; }
+
+/* The "Candidate sees" mini monitor. */
+.monitor-screen {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px;
+  overflow: hidden;
+  background: #fff;
+  border: 6px solid #2b3137;
+  border-radius: 8px;
+}
+
+.monitor-screen.monitor-split { flex-direction: column; }
+
+.monitor-neck {
+  width: 36px;
+  height: 10px;
+  margin: 0 auto;
+  background: #2b3137;
+}
+
+.monitor-foot {
+  width: 96px;
+  height: 6px;
+  margin: 0 auto;
+  border-radius: 3px;
+  background: #2b3137;
+}
+
+.monitor-thumb {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: zoom-in;
+}
+
+.monitor-thumb img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 3px;
+}
+
+.monitor-thumb-label {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 82, 140, 0.88);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.monitor-zoom {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.monitor-thumb:hover .monitor-zoom { opacity: 1; }
+
+.monitor-zoom::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 5px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+}
+
+.monitor-zoom::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 15px;
+  width: 5px;
+  height: 2px;
+  background: #fff;
+  transform: rotate(45deg);
+}
+
+/* The candidate's on-screen text, shrunk to fit (fitFontToBox). */
+.monitor-screen .candidate-instructions.monitor-text {
+  padding: 2px 6%;
+  font-size: 8px;
+}
+
+.monitor-screen.monitor-split .monitor-text { flex: none; max-height: 40%; }
+
+.monitor-logo {
+  width: 70%;
+  height: 40%;
+  object-fit: contain;
+}
+
+/* ---------------- Audio console ---------------- */
 
 .audio-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  background: #f5f5f5;
-  padding: 6px 8px;
-  border-radius: 4px;
+  gap: 10px;
+  width: max-content;
+  max-width: 100%;
+  padding: 8px 14px 8px 12px;
+  border-radius: 999px;
+  background: #f2f4f6;
+  border: 1px solid #e2e6ea;
+  font-style: normal;
 }
 
 .audio-indicator {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #ccc;
+  background: #c4c9ce;
   flex-shrink: 0;
 }
 
 .audio-indicator.playing {
-  background: #2e7d32;
+  background: var(--lx-green);
   animation: audio-pulse 1s ease-in-out infinite;
 }
 
-.audio-indicator.paused {
-  background: #c9911a;
-}
+.audio-indicator.paused { background: #c9911a; }
 
 @keyframes audio-pulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(46, 125, 50, 0.5); }
@@ -951,41 +921,85 @@ div.polaroid {
 }
 
 .audio-label {
-  font-weight: 500;
-  min-width: 100px;
+  min-width: 110px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--lx-text);
 }
+
+/* Round icon buttons, as in the live player; the text stays for screen
+   readers and the tooltip. */
+.audio-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-color, var(--lx-blue));
+  font-size: 0;
+  color: transparent;
+}
+
+.audio-btn:hover:not(:disabled) { background: var(--lx-blue-dark); }
+.audio-btn:disabled { background: #d5dbe0; cursor: default; }
+
+.audio-play::after,
+.audio-pause.audio-resume::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 11px;
+  border-left: 11px solid #fff;
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+}
+
+.audio-pause:not(.audio-resume)::before,
+.audio-pause:not(.audio-resume)::after {
+  content: '';
+  position: absolute;
+  top: 11px;
+  width: 4px;
+  height: 14px;
+  border-radius: 1px;
+  background: #fff;
+}
+
+.audio-pause:not(.audio-resume)::before { left: 12px; }
+.audio-pause:not(.audio-resume)::after { left: 20px; }
+
+.audio-stop::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #fff;
+}
+
+/* Play button once its clip has hit the play limit — visibly spent. */
+.audio-controls .audio-locked { opacity: 0.5; }
 
 .audio-ticks {
-  margin-left: auto;
-  font-size: 0.95rem;
-  color: #2e7d32;
-  font-weight: 600;
+  color: var(--lx-green);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 1px;
 }
 
-.audio-ticks.audio-exclaim {
-  color: #b00020;
-}
+.audio-ticks:empty { display: none; }
+.audio-ticks.audio-exclaim { color: var(--lx-red); }
 
 .audio-count {
-  font-size: 0.8rem;
-  color: #666;
+  font-size: 12px;
+  color: var(--lx-muted);
 }
 
-.audio-count-over {
-  color: #b00020;
-  font-weight: bold;
-}
-
-/* Play button once its clip has hit the play limit — visibly spent, not
-   just the default greyed-disabled look. */
-.audio-controls .audio-locked {
-  opacity: 0.5;
-  text-decoration: line-through;
-}
-
-/* The "play it anyway" override shown at the limit — just a small ↻ glyph,
-   no border or fill, so it's available but never looks like a call to
-   action (playing past the limit is a flagged event). */
+/* The "play it anyway" override at the limit — a small ↻ glyph, never a
+   call to action (playing past the limit is a flagged event). */
 .audio-again {
   border: none;
   background: none;
@@ -996,18 +1010,10 @@ div.polaroid {
   opacity: 0.7;
 }
 
-.audio-again:hover {
-  color: #b00020;
-  opacity: 1;
-}
+.audio-again:hover { color: var(--lx-red); opacity: 1; }
+.audio-again[hidden] { display: none; }
 
-.audio-again[hidden] {
-  display: none;
-}
-
-/* Training-run only: the working "advance without playing" escape hatch on
-   a gated audio slide. Has to read as a button, not a caption — the
-   explanation sits beside it as plain text. */
+/* Training-run only: "advance without playing" on a gated audio slide. */
 .audio-skip-wrap {
   display: flex;
   align-items: center;
@@ -1027,14 +1033,8 @@ div.polaroid {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
-.audio-skip:hover:not(:disabled) {
-  background: #8a5a00;
-}
-
-.audio-skip:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
+.audio-skip:hover:not(:disabled) { background: #8a5a00; }
+.audio-skip:disabled { opacity: 0.5; cursor: default; }
 
 .audio-skip-note {
   flex: 1 1 240px;
@@ -1042,14 +1042,365 @@ div.polaroid {
   color: #8a5a00;
 }
 
-button {
-  font: inherit;
+/* ---------------- Preview questions ---------------- */
+
+.preview-part-heading {
+  margin: 28px 0 4px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid var(--accent-color, var(--lx-blue));
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--accent-color, var(--lx-blue));
+}
+
+.preview-entry { margin-top: 12px; }
+
+.preview-highlight {
+  font-size: 18px;
+  line-height: 1.55;
+  font-weight: 400;
+  font-style: italic;
+  color: var(--lx-spoken);
+  white-space: pre-wrap;
+}
+
+/* The topic is a category label, not read aloud. */
+.preview-highlight.preview-topic {
+  color: #000;
+  font-weight: 600;
+  font-style: normal;
+  margin: 0 0 6px;
+}
+
+.preview-questions {
+  margin: 0;
+  padding-left: 1.6em;
+  list-style: none;
+}
+
+.preview-questions li {
+  position: relative;
+  margin-bottom: 0.55em;
+}
+
+/* ---------------- Branded setup / end screens ---------------- */
+
+.slide-card.branded {
+  padding: 0;
+  gap: 0;
+}
+
+.branded-logo-strip {
+  padding: 22px 36px;
+  text-align: center;
+  border-bottom: 4px solid var(--lx-blue-line);
+  background: #fff;
+}
+
+.branded-logo-strip img {
+  height: var(--logo-height, 84px);
+  width: auto;
+  max-width: 100%;
+}
+
+.branded-logo-strip.big img { height: calc(var(--logo-height, 84px) * 1.55); }
+
+.branded-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 40px 48px 44px;
+  background: var(--accent-color, var(--lx-blue));
+  color: #fff;
+}
+
+.branded-content.centred {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.branded-content .slide-heading {
+  font-size: 28px;
+  color: #fff;
+}
+
+.branded-content .slide-text {
+  color: #fff;
+  font-style: normal;
+  font-size: 17px;
+}
+
+.branded-content .slide-text .stage-direction,
+.branded-content .slide-text strong {
+  color: #fff;
+}
+
+.branded-content .practice-intro-note { color: var(--lx-blue-light); font-size: 18px; text-align: center; }
+
+.test-display-name {
+  margin: 8px 0;
+  font-size: clamp(34px, 4.4vw, 56px);
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--accent-color, var(--lx-blue));
+}
+
+.branded-content .test-display-name { color: #fff; }
+
+.brand-btn-row,
+.accept-reject-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: center;
+  margin-top: 20px;
+}
+
+.brand-btn,
+.accept-reject-buttons button,
+.session-ended-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 12px 28px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+.brand-btn,
+.session-ended-back {
+  background: #fff;
+  color: var(--accent-color, var(--lx-blue));
+}
+
+.brand-btn:hover:not(:disabled),
+.session-ended-back:hover { background: var(--lx-blue-wash); }
+
+.brand-btn:disabled {
+  background: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.85);
+  box-shadow: none;
+  cursor: default;
+}
+
+.accept-btn { background: var(--lx-green); color: #fff; }
+.accept-btn:hover { background: #1f5d23; }
+.reject-btn { background: var(--lx-red); color: #fff; }
+.reject-btn:hover { background: #8a0019; }
+
+/* Brand checkboxes (room setup, test data agree). */
+.checklist-item-label input,
+.test-data-agree input {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  position: relative;
+  border: 2px solid var(--lx-blue-light);
+  border-radius: 5px;
+  background: #fff;
   cursor: pointer;
 }
 
+.checklist-item-label input:checked,
+.test-data-agree input:checked { border-color: #fff; }
+
+.checklist-item-label input:checked::after,
+.test-data-agree input:checked::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 1px;
+  width: 7px;
+  height: 13px;
+  border: solid var(--accent-color, var(--lx-blue));
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+}
+
+.checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.checklist-item-label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+}
+
+.checklist-action {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
+  font-size: 1.15rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.checklist-action:hover:not(:disabled) { background: rgba(255, 255, 255, 0.3); }
+
+.checklist-action:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.test-data-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 640px;
+  margin: 6px 0;
+}
+
+.test-data-field {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  align-items: center;
+  gap: 16px;
+}
+
+.test-data-field span {
+  font-weight: 600;
+  color: var(--lx-blue-line);
+}
+
+.test-data-field strong {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--lx-text);
+  font-size: 17px;
+  font-weight: 400;
+}
+
+.test-data-agree {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  cursor: pointer;
+}
+
+.session-ended-message {
+  font-size: clamp(30px, 3.6vw, 44px);
+  font-weight: 700;
+  line-height: 1.15;
+  color: #fff;
+}
+
+.brand-footer {
+  display: none;
+  text-align: center;
+  color: #8a8f95;
+  font-size: 12px;
+  font-weight: 300;
+  line-height: 1.6;
+  padding: 4px 12px 8px;
+}
+
+/* ---------------- Screen modes ---------------- */
+
+/* Setup screens and the end card: centred brand card, no header, Notes or
+   nav row (the button is inside the card). */
+.mode-branded .exam-header,
+.mode-ended .exam-header,
+.mode-branded .notes-panel,
+.mode-ended .notes-panel,
+.mode-preview .notes-panel,
+.mode-branded .slide-nav,
+.mode-ended .slide-nav,
+.mode-branded .notes-toggle,
+.mode-ended .notes-toggle,
+.mode-preview .notes-toggle {
+  display: none !important;
+}
+
+.mode-branded .exam-body,
+.mode-ended .exam-body {
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+}
+
+.mode-branded .exam-main,
+.mode-ended .exam-main {
+  flex: 0 1 980px;
+  max-width: 980px;
+}
+
+.mode-branded .slide-frame,
+.mode-ended .slide-frame {
+  min-height: 0;
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 40, 80, 0.08);
+}
+
+.mode-branded .brand-footer,
+.mode-ended .brand-footer { display: block; }
+
+/* Preview questions: one wide card, a wide Next. */
+.mode-preview .slide-nav #next-btn { flex: 1; min-height: 60px; font-size: 20px; letter-spacing: 0.05em; }
+.mode-preview .slide-nav #open-candidate { display: none; }
+
+/* ---------------- Image zoom ---------------- */
+
+.exam-zoom-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 9500;
+}
+
+.exam-zoom-clone {
+  position: fixed;
+  z-index: 9600;
+  border-radius: 8px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+  transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease;
+  cursor: zoom-out;
+  object-fit: contain;
+  background: white;
+}
+
+/* ---------------- Event log ---------------- */
+
 .log-panel {
-  margin-top: 24px;
-  border-top: 1px solid #ddd;
+  border-top: 1px solid var(--lx-border);
   padding-top: 12px;
 }
 
@@ -1088,10 +1439,24 @@ button {
   border-bottom: 1px solid #eee;
 }
 
-/* Canonical telemetry event name at the head of each log line. */
 #event-log .log-event {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.92em;
   font-weight: 600;
-  color: #00528c;
+  color: var(--lx-blue);
+}
+
+/* ---------------- Narrow windows ---------------- */
+
+@media (max-width: 1040px) {
+  .examiner-shell { padding: 16px; }
+  .exam-body { flex-direction: column; }
+  .notes-panel {
+    flex-basis: auto;
+    position: static;
+    max-height: none;
+  }
+  .slide-card { padding: 28px; }
+  .branded-content { padding: 32px 28px 36px; }
+  .test-data-field { grid-template-columns: 1fr; gap: 6px; }
 }

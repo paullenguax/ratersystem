@@ -1,8 +1,8 @@
-import type { StorylineItem, CandidateInstructionLine } from './shared/types'
+import type { StorylineItem } from './shared/types'
 import { getParams, channelName } from './shared/session'
 import { loadItems } from './shared/dataSource'
 import { initOnlineStatusDot } from './shared/onlineStatus'
-import { renderInlineMarkup } from './shared/markup'
+import { buildInstructions, representativeFor, fitFontToBox } from './shared/candidateView'
 import { applyMediaBlobs } from './shared/preloadMedia'
 import teacLogo from './assets/teac-logo.png'
 
@@ -23,37 +23,6 @@ function panelId(candidateState: string): string {
 // straight away is reassuring for the candidate.
 const BRAND_STATE = '__brand__'
 
-function buildInstructions(lines: CandidateInstructionLine[]): HTMLElement {
-  const wrap = document.createElement('div')
-  wrap.className = 'candidate-instructions'
-  let list: HTMLUListElement | null = null
-  for (const line of lines) {
-    // A line written wholly in `[ … ]` is a secondary "how to do the task"
-    // note (e.g. "[ Take notes to explain the details. ]") — set it apart
-    // from the prompts it follows with an indent (see .candidate-instruction-note).
-    const isNote = /^\s*\[[\s\S]*\]\s*$/.test(line.text)
-    if (line.bullet) {
-      if (!list) {
-        list = document.createElement('ul')
-        wrap.appendChild(list)
-      }
-      const li = document.createElement('li')
-      li.innerHTML = renderInlineMarkup(line.text)
-      if (isNote) li.className = 'candidate-instruction-note'
-      if (line.color) li.style.color = line.color
-      list.appendChild(li)
-    } else {
-      list = null
-      const p = document.createElement('p')
-      p.innerHTML = renderInlineMarkup(line.text)
-      if (isNote) p.className = 'candidate-instruction-note'
-      if (line.color) p.style.color = line.color
-      wrap.appendChild(p)
-    }
-  }
-  return wrap
-}
-
 function renderPanels(items: StorylineItem[]) {
   const container = document.getElementById('panels')
   if (!container) return
@@ -64,16 +33,13 @@ function renderPanels(items: StorylineItem[]) {
   // state is created, picking whichever item in the group actually has
   // content to show, rather than stacking duplicate panels at the same
   // fixed position.
-  const groups = new Map<string, StorylineItem[]>()
-  for (const item of items) {
-    if (!item.candidateState) continue
-    const group = groups.get(item.candidateState) ?? []
-    group.push(item)
-    groups.set(item.candidateState, group)
-  }
+  // (representativeFor() in shared/candidateView.ts, shared with the
+  // examiner's "Candidate sees" monitor.)
+  const states = new Set(items.map(i => i.candidateState).filter(Boolean))
 
-  for (const [state, group] of groups) {
-    const representative = group.find(i => i.media?.images?.length || i.candidateInstructions?.length) ?? group[0]
+  for (const state of states) {
+    const representative = representativeFor(items, state)
+    if (!representative) continue
 
     const panel = document.createElement('div')
     panel.className = 'polaroid'
@@ -173,20 +139,7 @@ function showState(candidateState: string) {
 function fitInstructionsPanels() {
   document.querySelectorAll<HTMLElement>('#panels .polaroid').forEach(panel => {
     const box = panel.querySelector<HTMLElement>('.candidate-instructions')
-    if (!box) return
-    const fits = () =>
-      box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1
-    let lo = 14
-    let hi = 96
-    box.style.fontSize = `${hi}px`
-    if (fits()) return
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1
-      box.style.fontSize = `${mid}px`
-      if (fits()) lo = mid
-      else hi = mid
-    }
-    box.style.fontSize = `${lo}px`
+    if (box) fitFontToBox(box, 14, 96)
   })
 }
 

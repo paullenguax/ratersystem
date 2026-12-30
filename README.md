@@ -508,7 +508,7 @@ phase.
   minimal `tsconfig.json` — deliberately outside the main `tsc -b` graph):
   `examiner.html`/`examiner.ts` is a single-slide-at-a-time navigator (one
   large fixed-size card headed by the slide's authored `label`, a segmented
-  progress bar, the Lenguax wordmark in the header, Back/Next) and
+  progress bar, the TEAC logo in the header, Back/Next — see "Brand fonts and logo" for the layout) and
   `candidate.html`/`candidate.ts` builds one panel **per distinct
   `candidateState`** (not per item — several slides can share one state,
   e.g. Part 3's four sub-slides all stay on "Task3", so items are grouped
@@ -1662,21 +1662,44 @@ upload pages (and login and /take-test) show the horizontal wordmark (`src/asset
 (guideline minimum 140 px), in place of "Lenguax" typed as text.
 
 The player shell (`player-src/`: admin preview, exported Versions and
-practice exports) matches the WordPress TEAC player package 2.0.2: the same
-six woff2 files in `player-src/assets/fonts/` (Source Sans 3 normal and
-italic, Montserrat; Latin and Latin Extended only, so an export stays
-offline), declared at the top of `player.css` as 'LX Source Sans' and
-'LX Montserrat'. Montserrat is used for the slide heading, preview Part
-headings, the test name, the session-ended message and the Notes heading.
-Page background is Cloud Grey `#f3f7fa`, text Charcoal `#1f2933`. The
-examiner header shows the wordmark (`player-src/assets/lenguax-wordmark.png`)
-at 40 px tall, about 145 px wide.
+practice exports) matches the live WordPress TEAC player package 2.0.2,
+layout included (2026-12-30), so a preview or practice export looks like
+the real exam:
+
+- **Fonts**: the same six woff2 files as the package in
+  `player-src/assets/fonts/` (Source Sans 3 normal and italic, Montserrat;
+  Latin and Latin Extended only, so an export stays offline), declared at
+  the top of `player.css` as 'LX Source Sans' and 'LX Montserrat', with the
+  package's `--lx-*` colour variables (Cloud Grey page, Charcoal text).
+- **Screen modes** (`shared/playerChrome.ts`, a `mode-*` class on
+  `.examiner-shell`): setup screens (accept/reject, test data, room setup)
+  are a centred white-logo/blue card with the button inside it and the
+  address footer, no header or Notes; the question preview drops the Notes
+  rail and widens Next; everything else is a prompt screen; the finished or
+  rejected screen is a big-logo branded card.
+- **Prompt screens**: header with the TEAC logo, "Prompt n of N · slide
+  name" over a segmented bar (setup screens and the preview aren't
+  counted), test and Part clocks, volume, candidate-window status and the
+  candidate's name; the script centred in a white card with no heading;
+  on a timed slide a big amber Preparation/Response timer and Start Timer
+  button under the script; round play/pause/stop audio buttons.
+- **Notes rail**: a "Candidate sees" mini monitor at the top showing the
+  panel the candidate window has up (pictures, click to enlarge; the
+  on-screen text shrunk to fit; or the TEAC logo), then the notes.
+  `shared/candidateView.ts` holds the candidate panel logic, used by both
+  the monitor and `candidate.ts`, so the two can't disagree.
+- Kept beyond the live package: volume slider, Part clock, candidate
+  window status, Open candidate window button, Hide Notes, event log.
+  Audio controls stay inline in the script (where `{audio}` markers put
+  them) rather than in the Notes rail.
 
 ## Last updated
 
 2026-12-30 (Centre audits: initial audits with the Local Auditor Training Course Record, counter-signed with the CMM's signature; welcome email; trainer feedback page; look-only access to audits)
 
-2026-12-30 (player shell: brand fonts, Cloud Grey page, wordmark in the examiner header)
+2026-12-30 (player shell restyled to match the live TEAC player: branded setup cards, Candidate sees monitor, big timer)
+
+2026-12-30 (player shell: brand fonts, Cloud Grey page)
 
 2026-12-30 (horizontal Lenguax wordmark, `src/assets/lenguax-wordmark.png`, replaces the tall logo at 180 px)
 
