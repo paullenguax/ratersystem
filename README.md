@@ -1648,7 +1648,19 @@ Like Canvas's "Act as": People → open a person → **View as {name}** opens a 
 - **SharePoint copies:** done in the browser with the admin's own Microsoft sign-in, the same connection as certificates (`lib/oneDrive.ts`, `useMsConnection`, `SharePointBar`), to the SUPERADMIN site under `config/audits.sharePointFolder` (default `Centre Audits`) / centre / year. `features/centreAudits/sharePoint.ts` fetches each file through its signed link (needs the bucket CORS in `cors.json`) and PUTs it to Graph, then `auditSharePointSaved` records the folder on `centre_audits.sharePoint` or on the Oversight Report's last `issues` entry. Runs automatically when a result is given or a report is sent, if connected; otherwise the Save to SharePoint buttons. Firebase Storage stays the working copy.
 - **Not built:** the Local Auditor Training Course Record. Senior Examiner assessments and Candidate Feedback aren't held here, so the sender confirms they've been checked.
 
+## Brand fonts and logo (2026-12-30)
+
+Follows the Lenguax Design and Brand Guidelines: Montserrat (`--font-heading`,
+applied to `h1`/`h2`) and Source Sans 3, the renamed Source Sans Pro
+(`--font-sans`, everything else), both self-hosted via `@fontsource-variable`
+and set in `src/index.css`. The public Certificate Validation and centre audit
+upload pages show the logo image (`src/assets/lenguax-logo-trimmed.png`, the
+standard logo with its white padding trimmed) at the guidelines' 100 px
+minimum, in place of "Lenguax" typed as text.
+
 ## Last updated
+
+2026-12-30 (Brand fonts Montserrat + Source Sans 3; logo image on the Validate and audit upload pages)
 
 2026-12-28 (Centre audits: copies to SharePoint on sign-off and when Oversight Reports are sent; Health & Safety policy optional; review buttons explain the note; centre Save writes only changed fields; new auditor email renews the upload link)
 
