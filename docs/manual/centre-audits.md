@@ -52,6 +52,44 @@ form is there as a PDF. Then choose one:
 Only the people listed in **Settings** can give a result. The form promises
 the signed copy within 5 days, so we're reminded after 3.
 
+## A new centre's initial audit
+
+A new centre's first audit is its **initial audit**. Ben trains the Local
+Auditor, and the auditor carries out this first audit during the training.
+
+1. **Add centre** ticks **New centre** for you. For a centre that's already
+   listed, open it and tick **New centre** under Centre details.
+2. Send the request as usual. The emails and the upload page say "initial
+   audit". With the form, the auditor uploads their **Local Auditor Training
+   Course Record**, signed by them and the trainer, and types the trainer's
+   name.
+3. Open the centre to review it. The Training Course Record is shown with the
+   audit. **Sign off as Standard** then:
+   - counter-signs the Training Course Record with your signature and the
+     date, in its "Received & signed by Compliance Monitoring Manager" box (a
+     scan or photo gets a counter-signature page added at the end instead);
+   - signs the audit's signed copy, with your signature;
+   - sends the auditor the **welcome email**, from you, with both copies
+     attached and a link to rate their training (A to D, 1 to 5). Replies
+     come to you.
+   - sets the next audit a year after this one was carried out, and unticks
+     **New centre**. Every audit after that is an annual one.
+4. When the auditor rates their training, you're emailed the ratings. They're
+   also kept with the centre's initial audit.
+
+Non-Standard works as it does for annual audits. The welcome email goes when
+you accept the evidence.
+
+In **Settings**, add your **signature** (a PNG with a see-through
+background looks best), and put the trainer under **Copy welcome emails to**.
+
+## Who can see audits
+
+Admins can do everything. Anyone else can be allowed to look without
+changing anything: in **People**, open them and tick **Can see Centre
+Audits**. They see the list, each centre and its files, but not Settings,
+the Oversight Reports or any buttons that send or sign.
+
 ## Oversight Reports
 
 **Oversight Reports**, at the top of the page, lists every active centre for

@@ -16,14 +16,16 @@ import logo from '@/assets/lenguax-wordmark.png'
 interface Info {
   centreName: string; dueDate: string; status: CentreAudit['status']; returnNote: string; evidenceOnly: boolean
   files: AuditFile[]; form: FormDefinition; draft: AuditForm | null; formUrl: string | null; formName: string | null
+  // A new centre's first audit: the Training Course Record goes with it
+  initial: boolean; trainingRecord: AuditFile | null; trainerName: string
 }
 type Link = { auditId: string; token: string }
 type Mode = 'form' | 'upload'
 const infoFn = httpsCallable<Link, Info>(functions, 'auditUploadInfo')
-const uploadFn = httpsCallable<Link & { name: string; data: string }, AuditFile>(functions, 'auditUploadFile', { timeout: 120000 })
+const uploadFn = httpsCallable<Link & { name: string; data: string; slot?: 'training' }, AuditFile>(functions, 'auditUploadFile', { timeout: 120000 })
 const removeFn = httpsCallable<Link & { fileId: string }, unknown>(functions, 'auditRemoveFile')
 const saveDraftFn = httpsCallable<Link & { form: AuditForm }, unknown>(functions, 'auditSaveDraft')
-const submitFn = httpsCallable<Link & { submittedBy: string; mode: Mode; auditDate?: string; form?: AuditForm; signed?: boolean }, { confirmed: boolean }>(functions, 'auditSubmit')
+const submitFn = httpsCallable<Link & { submittedBy: string; mode: Mode; auditDate?: string; form?: AuditForm; signed?: boolean; trainerName?: string }, { confirmed: boolean }>(functions, 'auditSubmit')
 
 const EMPTY: AuditForm = { auditDate: '', declaration: null, answers: {} }
 
@@ -42,16 +44,19 @@ export function AuditUploadPage() {
   const [saved, setSaved] = useState<'saved' | 'saving' | 'failed' | ''>('')
   const [showMissing, setShowMissing] = useState(false)
   const [name, setName] = useState('')
+  const [trainer, setTrainer] = useState('')
   const [signed, setSigned] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [done, setDone] = useState<{ confirmed: boolean } | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const needsRecord = !!info?.initial && !info.evidenceOnly
   const saving = useRef<Promise<unknown>>(Promise.resolve())
 
   useEffect(() => {
     infoFn({ auditId, token }).then(({ data }) => {
       setInfo(data)
+      setTrainer(data.trainerName)
       if (data.draft) setForm({ ...EMPTY, ...data.draft })
     }).catch(e => setError(errorText(e)))
     return () => clearTimeout(timer.current)
@@ -76,14 +81,14 @@ export function AuditUploadPage() {
     }, 1200)
   }
 
-  async function addFiles(files: File[]) {
+  async function addFiles(files: File[], training = false) {
     setError('')
     for (const file of files) {
       if (file.size > 15 * 1024 * 1024) { setError(`${file.name} is over 15 MB. Please upload a smaller copy.`); continue }
       setBusy(`Uploading ${file.name}…`)
       try {
-        const { data } = await uploadFn({ auditId, token, name: file.name, data: await readBase64(file) })
-        setInfo(i => i && { ...i, files: [...i.files, data] })
+        const { data } = await uploadFn({ auditId, token, name: file.name, data: await readBase64(file), ...(training && { slot: 'training' as const }) })
+        setInfo(i => i && (training ? { ...i, trainingRecord: data } : { ...i, files: [...i.files, data] }))
       } catch (e) {
         setError(`${file.name}: ${errorText(e)}`)
       }
@@ -96,7 +101,7 @@ export function AuditUploadPage() {
     setBusy('Removing…')
     try {
       await removeFn({ auditId, token, fileId })
-      setInfo(i => i && { ...i, files: i.files.filter(f => f.id !== fileId) })
+      setInfo(i => i && { ...i, files: i.files.filter(f => f.id !== fileId), trainingRecord: i.trainingRecord?.id === fileId ? null : i.trainingRecord })
     } catch (e) { setError(errorText(e)) }
     setBusy('')
   }
@@ -107,7 +112,7 @@ export function AuditUploadPage() {
     clearTimeout(timer.current)
     await saving.current
     try {
-      setDone((await submitFn({ auditId, token, submittedBy: name.trim(), mode: asForm ? 'form' : 'upload', ...(asForm ? { form, signed } : !info?.evidenceOnly && { auditDate: form.auditDate }) })).data)
+      setDone((await submitFn({ auditId, token, submittedBy: name.trim(), mode: asForm ? 'form' : 'upload', ...(needsRecord && { trainerName: trainer.trim() }), ...(asForm ? { form, signed } : !info?.evidenceOnly && { auditDate: form.auditDate }) })).data)
       setSaved('')
     } catch (e) {
       setError(errorText(e))
@@ -125,7 +130,7 @@ export function AuditUploadPage() {
       <main className="w-full max-w-2xl space-y-6">
         <div className="text-center space-y-1">
           <img src={logo} alt="Lenguax" className="mx-auto w-[180px] h-auto mb-6" />
-          <h1 className="text-sm text-muted-foreground">Annual centre audit</h1>
+          <h1 className="text-sm text-muted-foreground">{info?.initial ? 'Initial centre audit' : 'Annual centre audit'}</h1>
         </div>
         <div className="bg-white rounded-lg border shadow-sm p-5 sm:p-6 space-y-6">{children}</div>
       </main>
@@ -143,6 +148,7 @@ export function AuditUploadPage() {
   if (info.status === 'signed_off') return page(<p>The audit for {info.centreName} has been signed off. There’s nothing more to do.</p>)
 
   const online = !info.evidenceOnly && mode === 'form'
+  const missingRecord = needsRecord && (!info.trainingRecord || !trainer.trim())
   const items = info.form.sections.flatMap(s => s.items)
   const answered = items.filter(i => form.answers[i.id]?.result).length
 
@@ -208,6 +214,33 @@ export function AuditUploadPage() {
           </ul>
         )}
       </div>
+      {needsRecord && (
+        <div className="space-y-3 rounded-md border p-4">
+          <div>
+            <h3 className="font-medium">Local Auditor Training Course Record</h3>
+            <p className="text-sm text-muted-foreground">As this is {info.centreName}’s first audit, please send your Training Course Record, signed by you and your Lenguax trainer. We’ll counter-sign it and send you a copy.</p>
+          </div>
+          {info.trainingRecord ? (
+            <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+              <FileText className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">{info.trainingRecord.name}</span>
+              <span className="text-xs text-muted-foreground">{showSize(info.trainingRecord.size)}</span>
+              <button type="button" aria-label={`Remove ${info.trainingRecord.name}`} disabled={!!busy} onClick={() => remove(info.trainingRecord!.id)}><X className="size-4" /></button>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <Label htmlFor="audit-record">Training Course Record</Label>
+              <Input id="audit-record" type="file" disabled={!!busy} accept=".pdf,.jpg,.jpeg,.png"
+                onChange={e => { const files = [...(e.target.files ?? [])]; e.target.value = ''; addFiles(files.slice(0, 1), true) }} />
+              <p className="text-xs text-muted-foreground">One file: a PDF is best, with every page in it. Up to 15 MB.</p>
+            </div>
+          )}
+          <div className="space-y-1">
+            <Label htmlFor="audit-trainer">Your Lenguax trainer’s name</Label>
+            <Input id="audit-trainer" value={trainer} maxLength={120} onChange={e => setTrainer(e.target.value)} />
+          </div>
+        </div>
+      )}
       <div className="space-y-1">
         <Label htmlFor="audit-by">{info.evidenceOnly ? 'Your name' : 'Local Auditor’s full name'}</Label>
         <Input id="audit-by" value={name} maxLength={120} autoComplete="name" onChange={e => setName(e.target.value)} />
@@ -219,7 +252,7 @@ export function AuditUploadPage() {
         </label>
       )}
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-      <Button className="w-full" disabled={!!busy || !name.trim() || (online ? !signed : !info.files.length || (!info.evidenceOnly && !form.auditDate))} onClick={() => submit(online)}>
+      <Button className="w-full" disabled={!!busy || !name.trim() || missingRecord || (online ? !signed : !info.files.length || (!info.evidenceOnly && !form.auditDate))} onClick={() => submit(online)}>
         {busy || (info.evidenceOnly ? 'Send evidence' : online ? 'Sign and send' : 'Send audit to Lenguax')}
       </Button>
     </>

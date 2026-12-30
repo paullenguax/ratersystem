@@ -32,7 +32,7 @@ async function copy(url: string, name: string, folder: string) {
 function allFiles(a: CentreAudit): AuditFile[] {
   const seen = new Set<string>()
   const used = new Map<string, number>()
-  return [a.signedCopy, ...a.files, ...a.history.flatMap(h => [h.signedCopy, ...h.files])]
+  return [a.signedCopy, a.trainingRecordSigned, a.trainingRecord, ...a.files, ...a.history.flatMap(h => [h.signedCopy, ...h.files])]
     .filter((f): f is AuditFile => !!f && !seen.has(f.id) && !!seen.add(f.id))
     .map(f => {
       const n = (used.get(f.name.toLowerCase()) ?? 0) + 1

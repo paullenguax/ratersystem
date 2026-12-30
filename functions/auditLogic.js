@@ -21,6 +21,9 @@ const DEFAULTS = {
   replyTo: '',
   // SharePoint folder for copies (the browser does the copying)
   sharePointFolder: 'Centre Audits',
+  // Also sent the welcome email when a new centre's initial audit is
+  // signed off: the trainer, say
+  welcomeCc: [],
 }
 const REPEAT_ALERT_DAYS = 7
 

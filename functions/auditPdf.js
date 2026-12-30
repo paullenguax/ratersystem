@@ -39,7 +39,8 @@ function wrap(text, font, size, width) {
   return lines
 }
 
-// d: { centreName, dueDate, submittedBy, submittedDay, form?, review? }
+// d: { centreName, dueDate, submittedBy, submittedDay, form?, review?, initial?,
+//      signature?: { bytes, mime } (the reviewer's handwritten signature) }
 // review: { result, by, day, note?, action?, acceptedBy?, acceptedDay? }
 async function auditPdf(d) {
   const pdf = await PDFDocument.create()
@@ -94,7 +95,7 @@ async function auditPdf(d) {
   }
 
   newPage()
-  text([d.form ? 'Centre Audit Form' : 'Centre Audit: Lenguax review'], M, y, { font: bold, size: 19, color: BLUE })
+  text([d.form ? `${d.initial ? 'Initial ' : ''}Centre Audit Form` : `${d.initial ? 'Initial ' : ''}Centre Audit: Lenguax review`], M, y, { font: bold, size: 19, color: BLUE })
   text(['Lenguax | Test of English for Aeronautical Communication'], M, y - 26, { color: MUTED })
   y -= 50
   pair('Satellite Centre', d.centreName)
@@ -144,6 +145,22 @@ async function auditPdf(d) {
     if (r.action) pair('Action required', r.action)
     pair('Compliance Monitoring Manager', `Signed electronically by ${r.by}, ${longDate(r.day)}`)
     if (r.acceptedDay) pair('Evidence of action accepted', `Signed electronically by ${r.acceptedBy}, ${longDate(r.acceptedDay)}`)
+    // The signature of whoever signed this copy: the last line above
+    let sig = null
+    try {
+      if (d.signature) sig = d.signature.mime === 'image/png' ? await pdf.embedPng(d.signature.bytes) : await pdf.embedJpg(d.signature.bytes)
+    } catch (err) { console.error('auditPdf: signature image unusable', err) }
+    if (sig) {
+      const lw = 190, h = 60
+      room(h)
+      box(M, y, lw, h, BLUE)
+      box(M + lw, y, TW - lw, h)
+      text(['Signature'], M + PAD, y - PAD, { font: bold, color: WHITE })
+      const sh = h - 2 * PAD
+      const sw = Math.min(sig.width * (sh / sig.height), TW - lw - 2 * PAD)
+      page.drawImage(sig, { x: M + lw + PAD, y: y - PAD - sw * (sig.height / sig.width), width: sw, height: sw * (sig.height / sig.width) })
+      y -= h
+    }
   }
 
   const pages = pdf.getPages()

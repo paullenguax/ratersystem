@@ -31,6 +31,14 @@ service cloud.firestore {
       );
     }
 
+    // Admins, or anyone with people.canViewAudits: sees Centre Audits, changes nothing
+    function isAuditViewer() {
+      return isSignedIn() && (
+        get(/databases/$(database)/documents/people/$(request.auth.uid)).data.role == 'admin' ||
+        get(/databases/$(database)/documents/people/$(request.auth.uid)).data.get('canViewAudits', false) == true
+      );
+    }
+
     function isSelf(uid) {
       return isSignedIn() && request.auth.uid == uid;
     }
@@ -345,8 +353,13 @@ service cloud.firestore {
     // functions in audits.js, so a sign-off can't be edited by hand.
     // Settings are in config/audits, covered by the config rule above.
 
+    // Audit viewers also read the audit settings (config/audits)
+    match /config/audits {
+      allow read: if isAuditViewer();
+    }
+
     match /audit_centres/{centreId} {
-      allow read: if isAdmin();
+      allow read: if isAuditViewer();
       allow create, update: if notActingAs() && (isAdmin());
       allow delete: if false; // set active: false, to keep the history
     }
@@ -359,7 +372,7 @@ service cloud.firestore {
     }
 
     match /centre_audits/{auditId} {
-      allow read: if isAdmin();
+      allow read: if isAuditViewer();
       allow write: if false;
     }
 

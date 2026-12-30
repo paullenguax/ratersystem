@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { doc, setDoc } from 'firebase/firestore'
 import { ref, uploadBytes } from 'firebase/storage'
@@ -12,6 +12,14 @@ import { errorText, EMAIL_RE, type AuditSettings } from './types'
 
 type Preview = { today: string; emails: { to: string; cc: string; subject: string; text: string }[] }
 const previewFn = httpsCallable<void, Preview>(functions, 'auditPreviewRun')
+const signatureFn = httpsCallable<{ action: 'get' | 'set' | 'remove'; name?: string; data?: string }, { url: string | null }>(functions, 'auditSignature')
+
+const readBase64 = (file: File) => new Promise<string>((resolve, reject) => {
+  const r = new FileReader()
+  r.onload = () => resolve(String(r.result).split(',')[1] ?? '')
+  r.onerror = () => reject(new Error(`Couldn’t read ${file.name}`))
+  r.readAsDataURL(file)
+})
 
 export function AuditSettingsSheet({ settings, onClose }: { settings: AuditSettings; onClose: () => void }) {
   const queryClient = useQueryClient()
@@ -24,6 +32,13 @@ export function AuditSettingsSheet({ settings, onClose }: { settings: AuditSetti
   const [alerts, setAlerts] = useState(settings.alertEmails.join(', '))
   const [replyTo, setReplyTo] = useState(settings.replyTo)
   const [spFolder, setSpFolder] = useState(settings.sharePointFolder)
+  const [welcomeCc, setWelcomeCc] = useState((settings.welcomeCc ?? []).join(', '))
+  // undefined while loading; null if there's none
+  const [signature, setSignature] = useState<string | null | undefined>(undefined)
+
+  useEffect(() => {
+    signatureFn({ action: 'get' }).then(({ data }) => setSignature(data.url)).catch(() => setSignature(null))
+  }, [])
   const [preview, setPreview] = useState<Preview | null>(null)
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
@@ -59,8 +74,9 @@ export function AuditSettingsSheet({ settings, onClose }: { settings: AuditSetti
     if (escalateAfterDays === undefined || signOffWithinDays === undefined) throw new Error('Fill in both alert times')
     const alertEmails = list(alerts)
     const signOffEmails = list(signers).map(e => e.toLowerCase())
-    for (const e of [...alertEmails, ...signOffEmails, ...(replyTo.trim() ? [replyTo.trim()] : [])]) if (!EMAIL_RE.test(e)) throw new Error(`${e} isn’t a valid email address`)
-    await store({ reminderDays, escalateAfterDays, signOffWithinDays, signOffEmails, leadAuditor: lead.trim() || 'Paul Read', alertEmails, replyTo: replyTo.trim(), sharePointFolder: spFolder.split('/').map(s => s.trim()).filter(Boolean).join('/') || 'Centre Audits' })
+    const welcomeCcList = list(welcomeCc).map(e => e.toLowerCase())
+    for (const e of [...alertEmails, ...signOffEmails, ...welcomeCcList, ...(replyTo.trim() ? [replyTo.trim()] : [])]) if (!EMAIL_RE.test(e)) throw new Error(`${e} isn’t a valid email address`)
+    await store({ reminderDays, escalateAfterDays, signOffWithinDays, signOffEmails, leadAuditor: lead.trim() || 'Paul Read', alertEmails, replyTo: replyTo.trim(), sharePointFolder: spFolder.split('/').map(s => s.trim()).filter(Boolean).join('/') || 'Centre Audits', welcomeCc: welcomeCcList })
     setPreview(null)
     return 'Settings saved'
   })
@@ -70,6 +86,12 @@ export function AuditSettingsSheet({ settings, onClose }: { settings: AuditSetti
     await uploadBytes(ref(storage, path), file)
     await store({ form: { path, name: file.name } })
     return 'Blank form updated'
+  })
+
+  const uploadSignature = (file: File) => run('signature', async () => {
+    if (file.size > 2 * 1024 * 1024) throw new Error('Choose an image of up to 2 MB')
+    setSignature((await signatureFn({ action: 'set', name: file.name, data: await readBase64(file) })).data.url)
+    return 'Signature saved'
   })
 
   const field = (id: string, label: string, value: string, onChange: (v: string) => void, help?: string) => (
@@ -94,8 +116,20 @@ export function AuditSettingsSheet({ settings, onClose }: { settings: AuditSetti
         {field('set-lead', 'Lead Auditor named on Oversight Reports', lead, setLead)}
         {field('set-alerts', 'Who gets our alerts', alerts, setAlerts, 'Separate addresses with commas. If empty, paul@lenguax.com.')}
         {field('set-reply', 'Centres’ replies go to', replyTo, setReplyTo, 'If empty, paul@lenguax.com.')}
+        {field('set-welcome', 'Copy welcome emails to', welcomeCc, setWelcomeCc, 'Sent when a new centre’s initial audit is signed off. The trainer, say. Separate addresses with commas.')}
         {field('set-sharepoint', 'SharePoint folder (SUPERADMIN site)', spFolder, setSpFolder, 'Each centre’s files go in this folder, then the centre’s name, then the year.')}
         <div><Button onClick={save} disabled={!!busy}>{busy === 'save' ? 'Saving…' : 'Save settings'}</Button></div>
+
+        <div className="space-y-2 border-t pt-4">
+          <Label htmlFor="set-signature">Your signature</Label>
+          <p className="text-muted-foreground">Put on the signed copies you send: audits, and the Training Course Records you counter-sign. Without one, they say “Signed electronically” only.</p>
+          {signature === undefined ? <p className="text-muted-foreground">Loading…</p> : signature
+            ? <img src={signature} alt="Your signature" className="h-16 w-auto rounded border bg-white p-1" />
+            : <p>None yet.</p>}
+          <Input id="set-signature" type="file" accept=".png,.jpg,.jpeg" disabled={!!busy} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) uploadSignature(f) }} />
+          <p className="text-xs text-muted-foreground">PNG or JPG. A PNG with a see-through background looks best.</p>
+          {signature && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => confirm('Remove your signature?') && run('signature', async () => { await signatureFn({ action: 'remove' }); setSignature(null); return 'Signature removed' })}>Remove</Button>}
+        </div>
 
         <div className="space-y-1 border-t pt-4">
           <Label htmlFor="set-form">Blank audit form</Label>

@@ -11,6 +11,7 @@ const admin = require('firebase-admin')
 const L = require('./auditLogic')
 const Form = require('./auditForm')
 const { auditPdf } = require('./auditPdf')
+const { counterSign } = require('./trainingRecord')
 
 const APP = 'https://lenguax.com/ratersystem'
 const FROM = 'Lenguax <notifications@lenguax.com>'
@@ -22,6 +23,13 @@ const LINK_MINUTES = 15
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const longDate = d => new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`))
 const uploadLink = (id, audit) => `${APP}/audit-upload/${id}/${audit.token}`
+const feedbackLink = (id, audit) => `${APP}/trainer-feedback/${id}/${audit.token}`
+const monthYear = d => new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`))
+const month = d => new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`))
+
+// A new centre's first audit comes with the Local Auditor Training Course
+// Record, and its sign-off welcomes the centre
+const isInitial = audit => audit?.kind === 'initial'
 
 // ── emails ────────────────────────────────────────────────────────────────────
 
@@ -33,32 +41,36 @@ function centreEmail(kind, centre, audit, auditId, today, extra = {}) {
   const late = L.diffDays(today, audit.dueDate)
   const link = uploadLink(auditId, audit)
   const how = `You can fill it in online, or upload a completed form, with no login needed:\n\n${link}\n\nThe link is for ${centre.name} only, so please share it only with colleagues who are helping with the audit.`
+  // "annual audit" in every email below, or "initial audit" for a new centre
+  const what = isInitial(audit) ? 'initial audit' : 'annual audit'
+  const record = isInitial(audit) ? ' Please send your Local Auditor Training Course Record with it, signed by you and your Lenguax trainer.' : ''
   let subject, body
+  if (kind === 'welcome') return welcomeEmail(centre, audit, auditId, extra)
   if (kind === 'request') {
-    subject = `Annual audit for ${centre.name}: due ${due}`
-    body = `The annual audit for ${centre.name} ${late > 0 ? `was due on ${due}` : `is due by ${due}`}. As the Local Auditor, please complete the audit and send it to us within 5 days of carrying it out.\n\n${how}`
+    subject = `${isInitial(audit) ? 'Initial' : 'Annual'} audit for ${centre.name}: due ${due}`
+    body = `The ${what} for ${centre.name} ${late > 0 ? `was due on ${due}` : `is due by ${due}`}. As the Local Auditor, please complete the audit and send it to us within 5 days of carrying it out.${record}\n\n${how}`
   } else if (kind === 'reminder') {
-    subject = `${late > 0 ? 'Overdue' : 'Reminder'}: annual audit for ${centre.name}`
-    body = `We haven't yet received the annual audit for ${centre.name}, which ${late > 0 ? `was due on ${due}` : `is due by ${due}`}.\n\n${how}`
+    subject = `${late > 0 ? 'Overdue' : 'Reminder'}: ${what} for ${centre.name}`
+    body = `We haven't yet received the ${what} for ${centre.name}, which ${late > 0 ? `was due on ${due}` : `is due by ${due}`}.\n\n${how}`
   } else if (kind === 'personal') {
-    subject = `Annual audit for ${centre.name}`
+    subject = `${isInitial(audit) ? 'Initial' : 'Annual'} audit for ${centre.name}`
     body = `${extra.message}\n\n${audit.result === 'non_standard' ? `You can upload it here, with no login needed:\n\n${link}` : how}`
   } else if (kind === 'received') {
-    subject = `Received: annual audit for ${centre.name}`
-    body = `Thank you. We've received ${extra.evidenceOnly ? 'your evidence for the' : 'the'} annual audit for ${centre.name}. We'll review it and email you the result within 5 days.`
+    subject = `Received: ${what} for ${centre.name}`
+    body = `Thank you. We've received ${extra.evidenceOnly ? 'your evidence for the' : 'the'} ${what} for ${centre.name}. We'll review it and email you the result within 5 days.`
   } else if (kind === 'non_standard' || kind === 'evidence') {
     const action = `${extra.message}\n\nPlease send evidence that this has been done before your next test day. You can upload it here, with no login needed:\n\n${link}`
-    subject = kind === 'evidence' ? `Reminder: action needed after the audit of ${centre.name}` : `Action needed: annual audit for ${centre.name}`
+    subject = kind === 'evidence' ? `Reminder: action needed after the audit of ${centre.name}` : `Action needed: ${what} for ${centre.name}`
     body = kind === 'evidence'
-      ? `We haven't yet received evidence of the action agreed after the annual audit of ${centre.name}. What we need is:\n\n${action}`
-      : !extra.pdf ? `Thank you for the evidence you sent for the annual audit for ${centre.name}. We still need the following before we can sign it off:\n\n${action}`
-      : `Thank you for sending the annual audit for ${centre.name}. We've reviewed it, and the result is Non-Standard, which means further action is required:\n\n${action}${extra.pdf ? '\n\nThe signed copy is attached.' : ''}`
+      ? `We haven't yet received evidence of the action agreed after the ${what} of ${centre.name}. What we need is:\n\n${action}`
+      : !extra.pdf ? `Thank you for the evidence you sent for the ${what} for ${centre.name}. We still need the following before we can sign it off:\n\n${action}`
+      : `Thank you for sending the ${what} for ${centre.name}. We've reviewed it, and the result is Non-Standard, which means further action is required:\n\n${action}${extra.pdf ? '\n\nThe signed copy is attached.' : ''}`
   } else if (kind === 'returned') {
-    subject = `Changes needed: annual audit for ${centre.name}`
-    body = `Thank you for sending the annual audit for ${centre.name}. Before we can sign it off, we need the following:\n\n${extra.message}\n\nPlease send us the complete, corrected audit. ${how}`
+    subject = `Changes needed: ${what} for ${centre.name}`
+    body = `Thank you for sending the ${what} for ${centre.name}. Before we can sign it off, we need the following:\n\n${extra.message}\n\nPlease send us the complete, corrected audit. ${how}`
   } else {
-    subject = `Signed off: annual audit for ${centre.name}`
-    body = `The annual audit for ${centre.name} has been reviewed and signed off${extra.closed ? ', and the action we asked for is complete' : '. The result is Standard'}. There is nothing more you need to do, and the signed copy is attached.\n\nYour next audit is due by ${longDate(extra.nextDue)}. We'll be in touch before then.`
+    subject = `Signed off: ${what} for ${centre.name}`
+    body = `The ${what} for ${centre.name} has been reviewed and signed off${extra.closed ? ', and the action we asked for is complete' : '. The result is Standard'}. There is nothing more you need to do, and the signed copy is attached.\n\nYour next audit is due by ${longDate(extra.nextDue)}. We'll be in touch before then.`
   }
   return {
     from: FROM,
@@ -68,6 +80,41 @@ function centreEmail(kind, centre, audit, auditId, today, extra = {}) {
     ...(extra.pdf && { attachments: [{ filename: extra.pdfName, content: extra.pdf.toString('base64') }] }),
     subject,
     text: `${hello}\n\n${body}\n\nIf you have any questions, just reply to this email.\n\n${SIGN_OFF}`,
+  }
+}
+
+// Sent when a new centre's initial audit is signed off, in the Compliance
+// Monitoring Manager's own words. extra: { signer: { name }, nextDue,
+// closed, trainerName, replyTo, cc[], files: [{ name, pdf }] }
+function welcomeEmail(centre, audit, auditId, extra) {
+  const signer = extra.signer?.name || 'Paul Read'
+  const hasRecord = extra.files?.length > 1
+  const docs = hasRecord
+    ? 'Please find attached counter-signed copies of\n\n1) the Local Auditor Training Course Record (to confirm successful completion of the course); and\n\n2) the initial Centre Audit Form that you completed.'
+    : 'Please find attached the counter-signed copy of the initial Centre Audit Form that you completed.'
+  const trainer = extra.trainerName ? `${extra.trainerName.split(' ')[0]}’s training` : 'your Local Auditor training'
+  const text = [
+    `Dear ${centre.auditorName || 'Local Auditor'},`,
+    `Hello from me, ${signer}, Compliance Monitoring Manager at Lenguax.`,
+    `We’re very happy to have ${centre.name} on board as a TEAC Centre partner, and we look forward to working with you.`,
+    docs,
+    `Based on the initial audit${extra.closed ? ', and the action you have since taken' : ''}, I’m happy to confirm that ${centre.name} is now a fully-compliant Satellite Centre of Lenguax.`,
+    `As the official Local Auditor of the TEAC Centre there, please conduct this audit annually, in ${month(extra.nextDue)} of each year ideally. Your next one is due by ${longDate(extra.nextDue)}, and we’ll email you a reminder with a link to complete it online.`,
+    '……………………',
+    `Regarding ${trainer}, would you please let me know your sense of satisfaction for the following, where 1 = totally satisfied and 5 = totally dissatisfied, adding any further comments where you feel appropriate:\n\nA) The quality of the training\nB) The clarity of the training\nC) The manner of the Trainer\nD) The overall professionalism of the Trainer\n\nIt takes a minute here, with no login needed:\n\n${feedbackLink(auditId, audit)}`,
+    'Many thanks in advance for your brief feedback.',
+    `Best wishes,\n${signer.split(' ')[0]}\n\n${signer}\nCompliance Monitoring Manager, Lenguax`,
+  ].join('\n\n')
+  const cc = [...new Set([centre.ccEmail, ...(extra.cc ?? [])].filter(Boolean).map(e => e.toLowerCase()))]
+    .filter(e => e !== centre.auditorEmail.toLowerCase())
+  return {
+    from: `${signer}, Lenguax <notifications@lenguax.com>`,
+    to: centre.auditorEmail,
+    ...(cc.length && { cc }),
+    ...(extra.replyTo && { reply_to: extra.replyTo }),
+    attachments: (extra.files ?? []).map(f => ({ filename: f.name, content: f.pdf.toString('base64') })),
+    subject: `Welcome to Lenguax: ${centre.name} is now a TEAC Satellite Centre`,
+    text,
   }
 }
 
@@ -121,6 +168,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
 
   const newAudit = (centreId, centre) => ({
     centreId, centreName: centre.name, dueDate: centre.nextDue, status: 'requested',
+    kind: centre.initialAudit === true ? 'initial' : 'annual',
     token: crypto.randomBytes(24).toString('base64url'),
     files: [], history: [], sentDays: [], emailLog: [], createdAt: now(),
   })
@@ -142,6 +190,12 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
             const patch = { dueDate: centre.nextDue, sentDays: L.passedDays(centre.nextDue, settings, L.londonDay()) }
             tx.update(aSnap.ref, patch)
             Object.assign(audit, patch)
+          }
+          // And "initial audit" ticked or unticked, until anything is sent in
+          const kind = centre.initialAudit === true ? 'initial' : 'annual'
+          if (!audit.submittedAt && (audit.kind ?? 'annual') !== kind) {
+            tx.update(aSnap.ref, { kind })
+            audit.kind = kind
           }
           return { centre, auditId: aSnap.id, audit }
         }
@@ -273,6 +327,9 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
       form: { sections: Form.SECTIONS, declarations: Form.DECLARATIONS },
       draft: ['requested', 'returned'].includes(a.status) ? a.draft ?? null : null,
       formUrl, formName: form?.name ?? null,
+      initial: isInitial(a),
+      trainingRecord: a.trainingRecord ? { id: a.trainingRecord.id, name: a.trainingRecord.name, size: a.trainingRecord.size } : null,
+      trainerName: a.trainerName ?? '',
     }
   })
 
@@ -281,7 +338,10 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     const snap = await ref.get()
     assertToken(snap, request.data?.token)
     assertOpen(snap.data())
-    if (snap.data().files.length >= MAX_FILES) throw new HttpsError('resource-exhausted', `You can attach up to ${MAX_FILES} files`)
+    // The Training Course Record has a place of its own: it's counter-signed
+    const training = request.data?.slot === 'training'
+    if (training && (!isInitial(snap.data()) || snap.data().result === 'non_standard')) throw new HttpsError('failed-precondition', 'The Training Course Record isn’t needed for this audit')
+    if (!training && snap.data().files.length >= MAX_FILES) throw new HttpsError('resource-exhausted', `You can attach up to ${MAX_FILES} files`)
 
     const name = str(request.data?.name, 150, 'The file name').replace(/[\\/\p{Cc}]/gu, '_')
     const buf = Buffer.from(String(request.data?.data ?? ''), 'base64')
@@ -289,15 +349,22 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     if (buf.length > MAX_BYTES) throw new HttpsError('invalid-argument', 'Each file can be up to 15 MB')
     const type = L.fileType(name, buf)
     if (!type) throw new HttpsError('invalid-argument', 'Please upload a PDF, Word, Excel, JPG or PNG file')
+    if (training && !['pdf', 'jpg', 'jpeg', 'png'].includes(type.ext)) throw new HttpsError('invalid-argument', 'Please upload the Training Course Record as a PDF, or a JPG or PNG photo')
 
     const id = crypto.randomBytes(9).toString('hex')
     const path = `centre-audits/${ref.id}/${id}.${type.ext}`
     await bucket().file(path).save(buf, { resumable: false, contentType: type.mime })
     const file = { id, name, path, size: buf.length, uploadedAt: now() }
+    let replaced = null
     try {
       await db().runTransaction(async tx => {
         const a = (await tx.get(ref)).data()
         assertOpen(a)
+        if (training) {
+          replaced = a.trainingRecord ?? null
+          tx.update(ref, { trainingRecord: file })
+          return
+        }
         if (a.files.length >= MAX_FILES) throw new HttpsError('resource-exhausted', `You can attach up to ${MAX_FILES} files`)
         tx.update(ref, { files: [...a.files, file] })
       })
@@ -305,6 +372,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
       await bucket().file(path).delete({ ignoreNotFound: true })
       throw err
     }
+    if (replaced) await bucket().file(replaced.path).delete({ ignoreNotFound: true })
     return { id, name, size: buf.length }
   })
 
@@ -315,6 +383,10 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
       assertToken(snap, request.data?.token)
       const a = snap.data()
       assertOpen(a)
+      if (a.trainingRecord && a.trainingRecord.id === request.data?.fileId) {
+        tx.update(ref, { trainingRecord: null })
+        return a.trainingRecord.path
+      }
       const file = a.files.find(f => f.id === request.data?.fileId)
       if (file) tx.update(ref, { files: a.files.filter(f => f.id !== file.id) })
       // A file sent with an earlier, returned submission is still on record
@@ -337,14 +409,28 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     return { ok: true }
   })
 
-  async function savePdf(auditId, name, data) {
-    const pdf = await auditPdf(data)
+  async function savePdf(auditId, name, data, made) {
+    const pdf = made ?? await auditPdf(data)
     const id = crypto.randomBytes(9).toString('hex')
     const path = `centre-audits/${auditId}/${id}.pdf`
     await bucket().file(path).save(pdf, { resumable: false, contentType: 'application/pdf' })
     return { pdf, file: { id, name, path, size: pdf.length, uploadedAt: now(), generated: true } }
   }
   const fileSafe = v => v.replace(/[^\p{L}\p{N} ._-]/gu, '').trim()
+
+  // Each signer's handwritten signature, put on what they sign. Kept in
+  // Storage, not the repository, which is public.
+  const signatureFile = uid => bucket().file(`audit-signatures/${uid}`)
+  async function signatureOf(uid) {
+    try {
+      const f = signatureFile(uid)
+      const [[bytes], [meta]] = await Promise.all([f.download(), f.getMetadata()])
+      return { bytes, mime: meta.contentType }
+    } catch (err) {
+      if (err?.code !== 404) console.error('signature could not be read', err)
+      return null
+    }
+  }
 
   const auditSubmit = onCall({ ...publicOpts, memory: '512MiB', secrets: [RESEND_API_KEY] }, async request => {
     const ref = auditRef(idArg(request.data?.auditId))
@@ -366,6 +452,10 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     // The online form needs no attachments: it becomes the PDF. The Health &
     // Safety policy is only wanted when it's new or has changed.
     if (!form && !current.files.length) throw new HttpsError('failed-precondition', evidenceOnly ? 'Please attach the evidence first' : 'Please attach the audit first')
+    const needsRecord = isInitial(current) && !evidenceOnly
+    const trainerName = needsRecord ? str(request.data?.trainerName, 120, 'Your trainer’s name') : ''
+    if (needsRecord && !current.trainingRecord) throw new HttpsError('failed-precondition', 'Please attach your Local Auditor Training Course Record')
+    if (needsRecord && !trainerName) throw new HttpsError('invalid-argument', 'Please enter your Lenguax trainer’s name')
 
     // Uploaded forms too: the Oversight Report goes by the year of the audit,
     // and a paper one can be sent in long after it was done
@@ -382,6 +472,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
       const a = (await tx.get(ref)).data()
       assertOpen(a)
       if (!made && !a.files.length) throw new HttpsError('failed-precondition', 'Please attach the files again')
+      if (needsRecord && !a.trainingRecord) throw new HttpsError('failed-precondition', 'Please attach your Local Auditor Training Course Record again')
       const files = made ? [made.file, ...a.files] : a.files
       tx.update(ref, {
         status: 'received', files, receivedDay: today, lastAlertDay: null, submittedAt: now(), submittedBy,
@@ -389,6 +480,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
         ...(!evidenceOnly && {
           form, auditDate, auditedBy: submittedBy, auditedDay: today,
           exceptions: form ? Form.exceptions(form) : null,
+          ...(needsRecord && { trainerName }),
           ...(form && { draft: form }),
         }),
       })
@@ -406,8 +498,8 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
       await sendResendEmail({
         from: 'RaterSystem <notifications@lenguax.com>',
         to: alertTo(settings),
-        subject: `${evidenceOnly ? 'Evidence' : 'Audit'} received: ${audit.centreName}`,
-        text: `${submittedBy} has sent ${evidenceOnly ? 'evidence of the action required by the' : 'the'} annual audit for ${audit.centreName} (due ${longDate(audit.dueDate)}, ${audit.files.length} file${audit.files.length === 1 ? '' : 's'}).\n\nReview and sign it off here: ${APP}/centre-audits?centre=${audit.centreId}`,
+        subject: `${evidenceOnly ? 'Evidence' : isInitial(audit) ? 'Initial audit' : 'Audit'} received: ${audit.centreName}`,
+        text: `${submittedBy} has sent ${evidenceOnly ? 'evidence of the action required by the' : 'the'} ${isInitial(audit) ? 'initial audit, with the Training Course Record,' : 'annual audit'} for ${audit.centreName} (due ${longDate(audit.dueDate)}, ${audit.files.length} file${audit.files.length === 1 ? '' : 's'}).\n\nReview and sign it off here: ${APP}/centre-audits?centre=${audit.centreId}`,
       })
     } catch (err) {
       console.error('auditSubmit: emails failed', err)
@@ -483,11 +575,18 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     return { ok: true }
   })
 
+  // Admins, and anyone with people.canViewAudits (look only)
+  async function assertAuditViewer(request) {
+    if (!request.auth) throw new HttpsError('unauthenticated', 'Must be logged in')
+    const p = (await db().collection('people').doc(request.auth.uid).get()).data()
+    if (p?.role !== 'admin' && p?.canViewAudits !== true) throw new HttpsError('permission-denied', 'You don’t have access to centre audits')
+  }
+
   const auditFileUrl = onCall(async request => {
-    await assertAdmin(request)
+    await assertAuditViewer(request)
     const snap = await auditRef(idArg(request.data?.auditId)).get()
     const a = snap.data()
-    const file = a && [...a.files, a.signedCopy, ...a.history.flatMap(h => [...h.files, h.signedCopy])].find(f => f && f.id === request.data?.fileId)
+    const file = a && [...a.files, a.signedCopy, a.trainingRecord, a.trainingRecordSigned, ...a.history.flatMap(h => [...h.files, h.signedCopy])].find(f => f && f.id === request.data?.fileId)
     if (!file) throw new HttpsError('not-found', 'File not found')
     return { url: await signedUrl(file.path, file.name) }
   })
@@ -518,16 +617,35 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
       if (decision === 'sign_off' && nextDue <= a.dueDate) throw new HttpsError('invalid-argument', 'The next due date must be after this one')
     }
     assertReceived(before)
+    // A new centre is welcomed once the Training Course Record is counter-signed
+    const welcome = decision === 'sign_off' && isInitial(before)
+    if (welcome && !before.trainingRecord) {
+      throw new HttpsError('failed-precondition', 'The Local Auditor Training Course Record hasn’t been sent. Send the audit back and ask for it.')
+    }
     // The first Non-Standard result stands; accepting the evidence is added to it
     const closing = decision === 'sign_off' && before.result === 'non_standard'
     const review = decision === 'return' ? null
       : closing ? { ...before.review, acceptedBy: me.name, acceptedDay: today }
       : { result: decision === 'sign_off' ? 'standard' : 'non_standard', by: me.name, day: today, ...(decision === 'non_standard' && { action: message }) }
-    // Made first: if the signed copy can't be produced, nothing is signed off
+    const signature = review ? await signatureOf(me.uid) : null
+    // Made first: if the signed copies can't be produced, nothing is signed off
     const made = review && await savePdf(ref.id, `${fileSafe(`Centre Audit signed copy - ${before.centreName} - ${today}`)}.pdf`, {
       centreName: before.centreName, dueDate: before.dueDate, submittedBy: before.auditedBy, submittedDay: before.auditedDay,
-      form: before.form ?? null, auditDate: before.auditDate, review,
+      form: before.form ?? null, auditDate: before.auditDate, review, signature, initial: isInitial(before),
     })
+    let record = null
+    try {
+      if (welcome) {
+        const src = bucket().file(before.trainingRecord.path)
+        const [[bytes], [meta]] = await Promise.all([src.download(), src.getMetadata()])
+        const signed = await counterSign({ bytes, mime: meta.contentType }, { name: me.name, day: today }, signature)
+        record = await savePdf(ref.id, `${fileSafe(`Local Auditor Training Course Record - ${before.auditedBy || before.centreName} - counter-signed`)}.pdf`, null, signed.pdf)
+      }
+    } catch (err) {
+      await bucket().file(made.file.path).delete({ ignoreNotFound: true })
+      console.error('auditReview: training record', err)
+      throw new HttpsError('internal', 'The Training Course Record couldn’t be counter-signed, so nothing has been signed off. Please try again.')
+    }
 
     const { audit, centre } = await db().runTransaction(async tx => {
       const a = (await tx.get(ref)).data()
@@ -536,9 +654,10 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
       if (decision === 'sign_off') {
         tx.update(ref, {
           status: 'signed_off', result: review.result, review, signedCopy: made.file, signedOffBy: me.name, signedOffByUid: me.uid, signedOffAt: now(), signOffNote: message,
+          ...(record && { trainingRecordSigned: record.file }),
           ...(a.signedCopy && { history: [...a.history, { files: [], signedCopy: a.signedCopy, submittedBy: a.auditedBy, submittedAt: a.submittedAt, returnNote: review.action, returnedBy: review.by, returnedAt: now() }] }),
         })
-        tx.update(centreRef(a.centreId), { currentAuditId: null, nextDue, lastSignedOffDay: today })
+        tx.update(centreRef(a.centreId), { currentAuditId: null, nextDue, lastSignedOffDay: today, ...(welcome && { initialAudit: false }) })
       } else {
         tx.update(ref, {
           status: 'returned', returnNote: message, returnedDay: today, returnedBy: me.name, lastAlertDay: null,
@@ -555,13 +674,95 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
       return { audit: a, centre: c }
     }).catch(async err => {
       if (made) await bucket().file(made.file.path).delete({ ignoreNotFound: true })
+      if (record) await bucket().file(record.file.path).delete({ ignoreNotFound: true })
       throw err
     })
+    if (welcome) {
+      const emailed = await sendToCentre('welcome', centre, audit, ref.id, today, {
+        signer: me, nextDue, closed: closing, trainerName: audit.trainerName, by: me.name,
+        replyTo: me.email || settings.replyTo, cc: settings.welcomeCc,
+        files: [record, made].map(m => ({ name: m.file.name, pdf: m.pdf })),
+      })
+      return { emailed }
+    }
     const kind = decision === 'sign_off' ? 'signed_off' : decision === 'non_standard' || audit.result === 'non_standard' ? 'non_standard' : 'returned'
     const emailed = await sendToCentre(kind, centre, audit, ref.id, today,
       { message, nextDue, closed: closing, by: me.name, replyTo: settings.replyTo, ...(made && { pdf: made.pdf, pdfName: made.file.name }) },
       decision === 'sign_off' ? {} : { lastEmailedDay: today })
     return { emailed }
+  })
+
+  // ── trainer feedback ────────────────────────────────────────────────────────
+  // The welcome email asks the new Local Auditor to rate their training, on a
+  // no-login page reached with the audit's link. Once only.
+  const FEEDBACK_KEYS = ['A', 'B', 'C', 'D']
+  async function feedbackAudit(request) {
+    const snap = await auditRef(idArg(request.data?.auditId)).get()
+    if (!snap.exists || !isInitial(snap.data()) || snap.data().status !== 'signed_off') {
+      throw new HttpsError('not-found', 'This feedback link isn’t valid. Please reply to our email instead.')
+    }
+    assertToken(snap, request.data?.token)
+    return snap
+  }
+
+  const auditFeedbackInfo = onCall(publicOpts, async request => {
+    const a = (await feedbackAudit(request)).data()
+    return { centreName: a.centreName, trainerName: a.trainerName ?? '', auditorName: a.auditedBy ?? '', done: !!a.feedback }
+  })
+
+  const auditFeedbackSubmit = onCall({ ...publicOpts, secrets: [RESEND_API_KEY] }, async request => {
+    const snap = await feedbackAudit(request)
+    const ratings = {}, comments = {}
+    for (const k of FEEDBACK_KEYS) {
+      const r = Number(request.data?.ratings?.[k])
+      if (!Number.isInteger(r) || r < 1 || r > 5) throw new HttpsError('invalid-argument', `Please choose a number for ${k}`)
+      ratings[k] = r
+      comments[k] = str(request.data?.comments?.[k], 1500, `Your comment on ${k}`)
+    }
+    const by = str(request.data?.name, 120, 'Your name')
+    const feedback = { ratings, comments, by, at: now() }
+    await db().runTransaction(async tx => {
+      const a = (await tx.get(snap.ref)).data()
+      if (a.feedback) throw new HttpsError('already-exists', 'Thank you: your feedback has already been sent.')
+      tx.update(snap.ref, { feedback })
+    })
+    const a = snap.data()
+    const LABELS = { A: 'Quality of the training', B: 'Clarity of the training', C: 'Manner of the Trainer', D: 'Overall professionalism of the Trainer' }
+    try {
+      const settings = await getSettings()
+      await sendResendEmail({
+        from: 'RaterSystem <notifications@lenguax.com>',
+        to: settings.signOffEmails?.length ? settings.signOffEmails : alertTo(settings),
+        subject: `Training feedback: ${a.centreName}${a.trainerName ? ` (trainer ${a.trainerName})` : ''}`,
+        text: `${by || a.auditedBy || 'The Local Auditor'} of ${a.centreName} has rated ${a.trainerName ? `${a.trainerName}’s` : 'their'} Local Auditor training (1 = totally satisfied, 5 = totally dissatisfied):\n\n${FEEDBACK_KEYS.map(k => `${k}) ${LABELS[k]}: ${ratings[k]}${comments[k] ? `\n   ${comments[k].replace(/\n/g, '\n   ')}` : ''}`).join('\n')}\n\nIt’s kept with the centre’s initial audit: ${APP}/centre-audits?centre=${a.centreId}`,
+      })
+    } catch (err) {
+      console.error('auditFeedbackSubmit: email failed', err)
+    }
+    return { ok: true }
+  })
+
+  // ── signatures ──────────────────────────────────────────────────────────────
+  // An admin's own signature image: get (a link to see it), set or remove
+  const auditSignature = onCall(async request => {
+    await assertAdmin(request)
+    const f = signatureFile(request.auth.uid)
+    const action = request.data?.action
+    if (action === 'remove') {
+      await f.delete({ ignoreNotFound: true })
+      return { url: null }
+    }
+    if (action === 'set') {
+      const buf = Buffer.from(String(request.data?.data ?? ''), 'base64')
+      if (!buf.length || buf.length > 2 * 1024 * 1024) throw new HttpsError('invalid-argument', 'Choose a PNG or JPG image of up to 2 MB')
+      const type = L.fileType(String(request.data?.name ?? ''), buf)
+      if (!type || !type.mime.startsWith('image/')) throw new HttpsError('invalid-argument', 'Choose a PNG or JPG image')
+      await f.save(buf, { resumable: false, contentType: type.mime })
+    }
+    const [exists] = await f.exists()
+    if (!exists) return { url: null }
+    const [url] = await f.getSignedUrl({ action: 'read', expires: Date.now() + LINK_MINUTES * 60 * 1000 })
+    return { url }
   })
 
   // "What would go out today?" Sends nothing, whether or not reminders are on
@@ -586,6 +787,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     ...oversight,
     auditUploadInfo, auditUploadFile, auditRemoveFile, auditSaveDraft, auditSubmit,
     auditSendNow, auditUploadLink, auditNewLink, auditSharePointSaved, auditFileUrl, auditReview, auditPreviewRun, auditDailyRun,
+    auditFeedbackInfo, auditFeedbackSubmit, auditSignature,
   }
 }
 module.exports.centreEmail = centreEmail

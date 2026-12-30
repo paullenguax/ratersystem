@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { addYear, errorText, showDay, showSize, showTime, EMAIL_RE, type AuditCentre, type AuditFile, type CentreAudit } from './types'
+import { addYear, errorText, showDay, showSize, showTime, EMAIL_RE, FEEDBACK_QUESTIONS, type AuditCentre, type AuditFile, type CentreAudit, type FeedbackKey } from './types'
 
 type Decision = 'sign_off' | 'non_standard' | 'return'
 const sendNowFn = httpsCallable<{ centreId: string; message?: string }, { to: string }>(functions, 'auditSendNow')
@@ -23,15 +23,38 @@ const reviewFn = httpsCallable<{ auditId: string; decision: Decision; message: s
 const EMAIL_KIND: Record<string, string> = {
   request: 'Audit requested', reminder: 'Reminder', personal: 'Personal reminder',
   received: 'Receipt confirmed', non_standard: 'Non-Standard: action requested', evidence: 'Evidence reminder', returned: 'Changes requested', signed_off: 'Sign-off confirmed',
+  welcome: 'Welcome email, with the counter-signed copies',
 }
 
-interface Props { centre?: AuditCentre; audit?: CentreAudit; past: CentreAudit[]; ms: MsConnection; spFolder: string; onClose: () => void }
+interface Props { centre?: AuditCentre; audit?: CentreAudit; past: CentreAudit[]; ms: MsConnection; spFolder: string; readOnly?: boolean; onClose: () => void }
+
+// What a new centre's initial audit adds: the Training Course Record as sent
+// and as counter-signed, and the Local Auditor's feedback on their training
+function InitialAuditDetails({ audit, files }: { audit: CentreAudit; files: (fs: AuditFile[]) => ReactNode }) {
+  const record = [audit.trainingRecordSigned, audit.trainingRecord].filter((f): f is AuditFile => !!f)
+  return (
+    <div className="space-y-2 rounded-md border border-[#B3C8D9] bg-[#00528C]/5 p-3">
+      <p><strong>Initial audit.</strong> {audit.trainerName ? `Trained by ${audit.trainerName}.` : ''}</p>
+      {record.length ? files(record) : <p className="text-muted-foreground">No Training Course Record yet.</p>}
+      {audit.feedback ? (
+        <div className="space-y-1">
+          <p>Training feedback from {audit.feedback.by || 'the Local Auditor'}, {showTime(audit.feedback.at)} (1 = totally satisfied, 5 = totally dissatisfied):</p>
+          <ul className="space-y-1">
+            {(Object.keys(FEEDBACK_QUESTIONS) as FeedbackKey[]).map(k => (
+              <li key={k}><strong>{audit.feedback!.ratings[k]}</strong> {FEEDBACK_QUESTIONS[k]}{audit.feedback!.comments[k] && <span className="block text-muted-foreground whitespace-pre-wrap">{audit.feedback!.comments[k]}</span>}</li>
+            ))}
+          </ul>
+        </div>
+      ) : audit.status === 'signed_off' && <p className="text-muted-foreground">No training feedback yet. The welcome email asked for it.</p>}
+    </div>
+  )
+}
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="space-y-3 border-t pt-4"><h3 className="font-medium">{title}</h3>{children}</section>
 }
 
-export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Props) {
+export function CentreDrawer({ centre, audit, past, ms, spFolder, readOnly = false, onClose }: Props) {
   const queryClient = useQueryClient()
   // What the form was loaded with (or last saved as). Save writes only what
   // differs from it, so a drawer left open can't put back a due date that a
@@ -41,12 +64,15 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
     ccEmail: centre?.ccEmail ?? '', nextDue: centre?.nextDue ?? '', notes: centre?.notes ?? '',
     code: centre?.code ?? '', administrators: centre?.administrators ?? '', raters: centre?.raters ?? '', interlocutors: centre?.interlocutors ?? '',
     active: centre?.active ?? true, remindersPaused: centre?.remindersPaused ?? false,
+    // A centre added here is new, so its first audit is the initial one
+    initialAudit: centre ? centre.initialAudit === true : true,
   }))
   const [form, setForm] = useState(base)
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const [personal, setPersonal] = useState<string | null>(null)
   const [note, setNote] = useState('')
-  const [nextDue, setNextDue] = useState(audit ? addYear(audit.dueDate) : '')
+  // An initial audit sets the month of every audit after it
+  const [nextDue, setNextDue] = useState(audit ? addYear(audit.kind === 'initial' ? audit.auditDate ?? audit.form?.auditDate ?? audit.dueDate : audit.dueDate) : '')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }))
@@ -84,6 +110,10 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
       await updateDoc(doc(db, 'audit_centres', centre.id), Object.fromEntries(keys.map(k => [k, payload[k]])))
       setBase(payload)
       setForm(payload)
+      // An audit that's already open follows the initial-audit tick (the
+      // server does that whenever it opens one), so the auditor's page asks
+      // for the Training Course Record
+      if (keys.includes('initialAudit') && centre.currentAuditId) await uploadLinkFn({ centreId: centre.id })
       // A new auditor gets a new link; the old one stops working
       if (keys.includes('auditorEmail') && centre.currentAuditId) {
         await newLinkFn({ centreId: centre.id })
@@ -123,10 +153,10 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
   const sharePointLine = (a: CentreAudit) => (
     <div className="flex items-center gap-3 flex-wrap text-sm">
       {a.sharePoint && <a href={a.sharePoint.folderUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">In SharePoint ({showTime(a.sharePoint.at)})</a>}
-      <Button size="sm" variant="outline" disabled={busy || !spConnected} title={spConnected ? undefined : 'Connect to SharePoint at the top of the page first'}
+      {!readOnly && <Button size="sm" variant="outline" disabled={busy || !spConnected} title={spConnected ? undefined : 'Connect to SharePoint at the top of the page first'}
         onClick={() => run(() => copyNow(a.id))}>
         <CloudUpload className="size-4 mr-1" /> {a.sharePoint ? 'Copy to SharePoint again' : 'Save to SharePoint'}
-      </Button>
+      </Button>}
     </div>
   )
 
@@ -137,7 +167,9 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
       noteRef.current?.focus()
       return
     }
-    if (decision === 'sign_off' && !confirm(`Sign off the audit for ${centre?.name}? The auditor will be emailed the signed copy. This can’t be undone.`)) return
+    if (decision === 'sign_off' && !confirm(initial
+      ? `Sign off the initial audit for ${centre?.name}? The Training Course Record and the audit will be counter-signed, and the auditor sent the welcome email with both. This can’t be undone.`
+      : `Sign off the audit for ${centre?.name}? The auditor will be emailed the signed copy. This can’t be undone.`)) return
     if (decision === 'non_standard' && !confirm(`Sign this audit as Non-Standard? The auditor will be emailed the signed copy and your note, and asked for evidence.`)) return
     run(async () => {
       const { data } = await reviewFn({ auditId: audit.id, decision, message: note.trim(), ...(decision === 'sign_off' && { nextDue }) })
@@ -151,10 +183,11 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
           catch (e) { sp = ` Copying to SharePoint failed (${errorText(e)}). Use Save to SharePoint to try again.` }
         }
       }
-      return `${decision === 'sign_off' ? 'Signed off' : decision === 'non_standard' ? 'Signed as Non-Standard' : 'Sent back to the centre'}.${data.emailed ? '' : ' The email to the auditor didn’t go, so let them know yourself.'}${sp}`
+      return `${decision === 'sign_off' ? initial ? 'Signed off, and the welcome email sent' : 'Signed off' : decision === 'non_standard' ? 'Signed as Non-Standard' : 'Sent back to the centre'}.${data.emailed ? '' : ' The email to the auditor didn’t go, so let them know yourself.'}${sp}`
     })
   }
 
+  const initial = audit?.kind === 'initial'
   const canSend = !!centre?.auditorEmail && !!centre.nextDue && centre.active && !dirty
   const evidence = audit?.result === 'non_standard'
   const waiting = !audit || audit.status !== 'received'
@@ -166,7 +199,8 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
         {message && <p role="status" className={`rounded-md border px-3 py-2 ${message.ok ? 'border-teal-200 bg-teal-50 text-teal-900' : 'border-red-200 bg-red-50 text-red-900'}`}>{message.text}</p>}
 
         {audit?.status === 'received' && (
-          <Section title="Review and sign off">
+          <Section title={readOnly ? 'Waiting for sign-off' : initial ? 'Review and sign off the initial audit' : 'Review and sign off'}>
+            {initial && !evidence && <InitialAuditDetails audit={audit} files={fs => fileList(audit.id, fs)} />}
             <p>Uploaded by <strong>{audit.submittedBy}</strong>, {showTime(audit.submittedAt)}. Due {showDay(audit.dueDate)}.</p>
             {evidence && <p>Evidence of the action required: {audit.returnNote}</p>}
             {fileList(audit.id, audit.files)}
@@ -186,6 +220,7 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
                 ) : <p>Every question was answered Yes. Comments are in the form.</p>}
               </>
             )}
+            {!readOnly && <>
             <div className="space-y-1">
               <Label htmlFor="audit-note">Note {!evidence && <span className="font-normal text-muted-foreground">(needed for Non-Standard or sending back)</span>}</Label>
               <Textarea id="audit-note" ref={noteRef} value={note} onChange={e => setNote(e.target.value)} rows={3} />
@@ -201,6 +236,8 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
               <Button variant="outline" disabled={busy} onClick={() => review('return')}>{evidence ? 'Ask for more evidence' : 'Send back as incomplete'}</Button>
             </div>
             {!evidence && <p className="text-xs text-muted-foreground">Non-Standard is a result: the centre must act and send evidence. Send back only if the form can’t be reviewed as it is.</p>}
+            {initial && <p className="text-xs text-muted-foreground">Signing off counter-signs the Training Course Record with your signature (set it in Settings), and emails the auditor the welcome email with both signed copies and a link to rate their training.</p>}
+            </>}
           </Section>
         )}
 
@@ -215,7 +252,8 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
             {audit?.status === 'returned' && <p>{evidence ? 'Action required' : 'Changes requested'} by {audit.returnedBy}: {audit.returnNote}</p>}
             {audit?.signedCopy && fileList(audit.id, [audit.signedCopy])}
             {audit?.signedCopy && sharePointLine(audit)}
-            {personal === null ? (
+            {initial && <InitialAuditDetails audit={audit} files={fs => fileList(audit.id, fs)} />}
+            {readOnly ? null : personal === null ? (
               <div className="flex gap-2 flex-wrap">
                 <Button size="sm" disabled={busy || !canSend} onClick={() => confirm(`Email ${centre.auditorEmail} now?`) && run(async () => `Sent to ${(await sendNowFn({ centreId: centre.id })).data.to}`)}>
                   {audit?.lastEmailedDay ? 'Send reminder now' : 'Send request now'}
@@ -246,6 +284,7 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
         )}
 
         <Section title="Centre details">
+          <fieldset disabled={readOnly} className="space-y-3">
           {([['name', 'Centre name', 'text'], ['auditorName', 'Local Auditor', 'text'], ['auditorEmail', 'Auditor’s email', 'email'], ['ccEmail', 'Copy emails to (optional)', 'email'], ['nextDue', 'Audit due', 'date']] as const).map(([k, label, type]) => (
             <div key={k} className="space-y-1">
               <Label htmlFor={`centre-${k}`}>{label}</Label>
@@ -264,8 +303,10 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
             <Textarea id="centre-notes" rows={2} value={form.notes} onChange={e => set({ notes: e.target.value })} />
           </div>
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.remindersPaused} onChange={e => set({ remindersPaused: e.target.checked })} /> Pause automatic reminders for this centre</label>
+          <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={form.initialAudit} disabled={!!audit?.submittedAt} onChange={e => set({ initialAudit: e.target.checked })} /> <span>New centre: its next audit is the initial audit, sent with the Local Auditor Training Course Record. Signing it off sends the welcome email.</span></label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={!form.active} onChange={e => set({ active: !e.target.checked })} /> Inactive: no longer needs audits</label>
-          <Button onClick={save} disabled={busy || (!!centre && !dirty)}>{centre ? 'Save details' : 'Add centre'}</Button>
+          </fieldset>
+          {!readOnly && <Button onClick={save} disabled={busy || (!!centre && !dirty)}>{centre ? 'Save details' : 'Add centre'}</Button>}
         </Section>
 
         {!!audit?.history.length && (
@@ -289,7 +330,8 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, onClose }: Pro
           <Section title="Signed-off audits">
             {past.map(a => (
               <div key={a.id} className="space-y-1">
-                <p>Due {showDay(a.dueDate)}. {a.result === 'non_standard' ? 'Non-Standard, action completed' : 'Standard'}. Signed off by {a.signedOffBy}, {showTime(a.signedOffAt)}.{a.signOffNote ? ` Note: ${a.signOffNote}` : ''}</p>
+                <p>{a.kind === 'initial' ? 'Initial audit, due' : 'Due'} {showDay(a.dueDate)}. {a.result === 'non_standard' ? 'Non-Standard, action completed' : 'Standard'}. Signed off by {a.signedOffBy}, {showTime(a.signedOffAt)}.{a.signOffNote ? ` Note: ${a.signOffNote}` : ''}</p>
+                {a.kind === 'initial' && <InitialAuditDetails audit={a} files={fs => fileList(a.id, fs)} />}
                 {fileList(a.id, [...(a.signedCopy ? [a.signedCopy] : []), ...a.files, ...a.history.flatMap(h => h.files)])}
                 {sharePointLine(a)}
               </div>

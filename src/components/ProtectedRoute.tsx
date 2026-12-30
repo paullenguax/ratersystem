@@ -10,10 +10,12 @@ interface Props {
   requireStandardization?: boolean
   // Admins, or anyone with people.isTrainer
   requireTrainer?: boolean
+  // Admins, or anyone with people.canViewAudits
+  requireAuditViewer?: boolean
 }
 
-export function ProtectedRoute({ children, allowedRoles, requireStandardization, requireTrainer }: Props) {
-  const { user, role, canStandardize, isTrainer, loading } = useAuth()
+export function ProtectedRoute({ children, allowedRoles, requireStandardization, requireTrainer, requireAuditViewer }: Props) {
+  const { user, role, canStandardize, isTrainer, canViewAudits, loading } = useAuth()
 
   if (loading) return null
 
@@ -24,6 +26,10 @@ export function ProtectedRoute({ children, allowedRoles, requireStandardization,
   }
 
   if (requireStandardization && role !== 'admin' && role !== 'examiner' && !canStandardize) {
+    return <Navigate to="/" replace />
+  }
+
+  if (requireAuditViewer && !canViewAudits) {
     return <Navigate to="/" replace />
   }
 

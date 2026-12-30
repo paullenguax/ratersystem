@@ -11,6 +11,8 @@ interface AuthState {
   canStandardize: boolean
   // Admins always; anyone else with people.isTrainer
   isTrainer: boolean
+  // Admins always; anyone else with people.canViewAudits (look only)
+  canViewAudits: boolean
   // Set in an "act as" tab: the admin who is viewing as this user
   actingAsBy: string | null
   // From the people doc
@@ -18,7 +20,7 @@ interface AuthState {
   loading: boolean
 }
 
-const initialState: AuthState = { user: null, role: null, canStandardize: false, isTrainer: false, actingAsBy: null, name: null, loading: true }
+const initialState: AuthState = { user: null, role: null, canStandardize: false, isTrainer: false, canViewAudits: false, actingAsBy: null, name: null, loading: true }
 
 const AuthContext = createContext<AuthState>(initialState)
 
@@ -42,8 +44,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const role = (snap.data()?.role ?? null) as Role | null
       const canStandardize = Boolean(snap.data()?.canStandardize)
       const isTrainer = role === 'admin' || Boolean(snap.data()?.isTrainer)
+      const canViewAudits = role === 'admin' || Boolean(snap.data()?.canViewAudits)
       const name = (snap.data()?.name as string | undefined) ?? null
-      setState({ user, role, canStandardize, isTrainer, actingAsBy, name, loading: false })
+      setState({ user, role, canStandardize, isTrainer, canViewAudits, actingAsBy, name, loading: false })
     })
   }, [])
 

@@ -12,6 +12,7 @@ import { ImportCentresSheet } from './ImportCentresSheet'
 import { AuditSettingsSheet } from './AuditSettingsSheet'
 import { SharePointBar } from '@/components/SharePointBar'
 import { useMsConnection } from '@/lib/useMsConnection'
+import { useAuth } from '@/context/AuthContext'
 import {
   centreState, daysPast, londonDay, showDay, DEFAULT_SETTINGS, STATE_INFO,
   type AuditCentre, type AuditSettings, type CentreAudit, type CentreState,
@@ -48,6 +49,8 @@ export function CentreAuditsPage() {
   const openId = params.get('centre')
   const settings = data?.settings ?? DEFAULT_SETTINGS
   const ms = useMsConnection()
+  // Audit viewers (people.canViewAudits) see everything and change nothing
+  const readOnly = useAuth().role !== 'admin'
 
   const rows = useMemo(() => {
     if (!data) return []
@@ -73,23 +76,23 @@ export function CentreAuditsPage() {
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-semibold">Centre Audits</h1>
-          <p className="text-sm text-muted-foreground mt-1">Annual Local Auditor audits: requested, received and signed off.</p>
+          <p className="text-sm text-muted-foreground mt-1">Local Auditor audits, initial and annual: requested, received and signed off.{readOnly && ' You can look, but not change anything.'}</p>
         </div>
-        <div className="flex gap-2 flex-wrap">
+        {!readOnly && <div className="flex gap-2 flex-wrap">
           <Button variant="outline" render={<Link to="/centre-audits/oversight" />} nativeButton={false}>Oversight Reports</Button>
           <Button variant="outline" onClick={() => setPanel('settings')}><Settings className="size-4 mr-1.5" /> Settings</Button>
           <Button variant="outline" onClick={() => setPanel('import')}><Upload className="size-4 mr-1.5" /> Add several</Button>
           <Button onClick={() => open('new')}><Plus className="size-4 mr-1.5" /> Add centre</Button>
-        </div>
+        </div>}
       </div>
 
-      {data && !settings.remindersOn && (
+      {data && !readOnly && !settings.remindersOn && (
         <div className="flex items-center justify-between gap-3 flex-wrap rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950" role="status">
           <span><strong>Automatic reminders are off.</strong> Nothing is emailed to centres unless you send it yourself.</span>
           <Button size="sm" variant="outline" className="bg-white" onClick={() => setPanel('settings')}>Check and turn on</Button>
         </div>
       )}
-      <SharePointBar ms={ms} signedOutText="Not connected to SharePoint: audits won’t be copied there when you sign them off" />
+      {!readOnly && <SharePointBar ms={ms} signedOutText="Not connected to SharePoint: audits won’t be copied there when you sign them off" />}
       {error && <p className="text-sm text-destructive" role="alert">Couldn’t load the audits. Refresh the page to try again.</p>}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -135,6 +138,7 @@ export function CentreAuditsPage() {
                     </TableCell>
                     <TableCell>
                       <span className={`inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-xs ${STATE_INFO[state].className}`}>{STATE_INFO[state].label}</span>
+                      {(audit ? audit.kind === 'initial' : centre.initialAudit) && <div className="text-xs text-[#00528C] mt-0.5">Initial audit</div>}
                       {centre.remindersPaused && <div className="text-xs text-muted-foreground mt-0.5">Reminders paused</div>}
                       {audit?.lastEmailError && <div className="text-xs text-destructive mt-0.5">Email failed</div>}
                     </TableCell>
@@ -152,11 +156,11 @@ export function CentreAuditsPage() {
         </div>
       )}
 
-      {data && (selected || openId === 'new') && (
+      {data && (selected || (openId === 'new' && !readOnly)) && (
         <CentreDrawer
           key={openId} centre={selected?.centre} audit={selected?.audit}
           past={data.audits.filter(a => a.centreId === openId && a.status === 'signed_off').sort((a, b) => b.dueDate.localeCompare(a.dueDate))}
-          ms={ms} spFolder={settings.sharePointFolder}
+          ms={ms} spFolder={settings.sharePointFolder} readOnly={readOnly}
           onClose={() => open(null)}
         />
       )}

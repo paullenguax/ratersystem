@@ -44,6 +44,7 @@ export function PersonDrawer({ open, onClose, person }: Props) {
   const [raterNumberInput, setRaterNumberInput] = useState('')
   const [canStandardize, setCanStandardize] = useState(false)
   const [isTrainer, setIsTrainer] = useState(false)
+  const [canViewAudits, setCanViewAudits] = useState(false)
   const [uidInput, setUidInput] = useState('')
   const [linking, setLinking] = useState(false)
   const [linkError, setLinkError] = useState('')
@@ -68,6 +69,7 @@ export function PersonDrawer({ open, onClose, person }: Props) {
       setRaterNumberInput(person?.raterNumber?.toString() ?? '')
       setCanStandardize(person?.canStandardize ?? false)
       setIsTrainer(person?.isTrainer ?? false)
+      setCanViewAudits(person?.canViewAudits ?? false)
       setUidInput('')
       setLinkError('')
       setLinkDone(false)
@@ -123,6 +125,7 @@ export function PersonDrawer({ open, onClose, person }: Props) {
       raterNumber: !isNaN(rn) && rn > 0 ? rn : null,
       canStandardize,
       isTrainer,
+      canViewAudits,
     }
 
     if (isEdit) {
@@ -284,6 +287,16 @@ export function PersonDrawer({ open, onClose, person }: Props) {
               className="rounded"
             />
             <span>Trainer (runs courses — admins always are)</span>
+          </label>
+
+          <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={canViewAudits}
+              onChange={e => setCanViewAudits(e.target.checked)}
+              className="rounded"
+            />
+            <span>Can see Centre Audits, without changing anything (admins always can)</span>
           </label>
 
           <div className="space-y-1">

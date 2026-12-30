@@ -35,7 +35,7 @@ const ALL_NAV = [
   { label: 'Feedback',        path: '/feedback-report', icon: MessageSquare,  roles: ['admin', 'senior_rater'] },
   { label: 'Certificates',    path: '/certificates',    icon: Award,          roles: ['admin'] },
   { label: 'Official Forms',  path: '/official-forms',  icon: FileCheck,      roles: ['admin'] },
-  { label: 'Centre Audits',   path: '/centre-audits',   icon: ClipboardCheck, roles: ['admin'] },
+  { label: 'Centre Audits',   path: '/centre-audits',   icon: ClipboardCheck, roles: ['admin'], auditOnly: true },
   { label: 'Benchmark',       path: '/benchmark',       icon: Activity,       roles: ['admin'] },
   { label: 'Admin',        path: '/admin',        icon: Settings,            roles: ['admin'] },
   { label: 'Test Versions', path: '/test-versions', icon: MonitorPlay,       roles: ['admin'] },
@@ -45,7 +45,7 @@ const ALL_NAV = [
 ] as const
 
 export function AppShell() {
-  const { user, role, canStandardize, isTrainer, actingAsBy, name } = useAuth()
+  const { user, role, canStandardize, isTrainer, canViewAudits, actingAsBy, name } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -54,6 +54,8 @@ export function AppShell() {
       ? role === 'admin' || role === 'examiner' || canStandardize
       : 'trainerOnly' in item
         ? isTrainer
+        : 'auditOnly' in item
+        ? canViewAudits
         : role && (item.roles as readonly string[]).includes(role)
   )
 

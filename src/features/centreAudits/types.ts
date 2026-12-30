@@ -15,6 +15,9 @@ export interface AuditCentre {
   interlocutors?: string
   active: boolean
   remindersPaused: boolean
+  // A new centre: its next audit is the initial one, with the Local Auditor
+  // Training Course Record. Cleared when that audit is signed off.
+  initialAudit?: boolean
   // Set by the functions in audits.js
   currentAuditId?: string | null
   lastSignedOffDay?: string
@@ -39,7 +42,15 @@ export interface CentreAudit {
   centreName: string
   dueDate: string
   status: 'requested' | 'received' | 'returned' | 'signed_off'
+  // Missing on audits from before initial audits: they're annual
+  kind?: 'initial' | 'annual'
   files: AuditFile[]
+  // Initial audits: the record as sent (signed by auditor and trainer), and
+  // as counter-signed at sign-off
+  trainingRecord?: AuditFile | null
+  trainingRecordSigned?: AuditFile
+  trainerName?: string
+  feedback?: { ratings: Record<FeedbackKey, number>; comments: Record<FeedbackKey, string>; by: string; at: Timestamp }
   // Set when the form was filled in online
   form?: AuditForm | null
   auditDate?: string
@@ -62,6 +73,14 @@ export interface CentreAudit {
   sharePoint?: { folderUrl: string; count: number; by: string; at: Timestamp }
 }
 
+export type FeedbackKey = 'A' | 'B' | 'C' | 'D'
+export const FEEDBACK_QUESTIONS: Record<FeedbackKey, string> = {
+  A: 'The quality of the training',
+  B: 'The clarity of the training',
+  C: 'The manner of the Trainer',
+  D: 'The overall professionalism of the Trainer',
+}
+
 export interface AuditSettings {
   remindersOn: boolean
   reminderDays: number[]
@@ -73,6 +92,8 @@ export interface AuditSettings {
   replyTo: string
   // Folder on the SUPERADMIN SharePoint site; each centre gets {folder}/{centre}/{year}
   sharePointFolder: string
+  // Also sent the welcome email after an initial audit (the trainer, say)
+  welcomeCc: string[]
   form?: { path: string; name: string } | null
 }
 
@@ -87,6 +108,7 @@ export const DEFAULT_SETTINGS: AuditSettings = {
   alertEmails: [],
   replyTo: '',
   sharePointFolder: 'Centre Audits',
+  welcomeCc: [],
 }
 
 export type CentreState = 'chase' | 'overdue' | 'sign_off' | 'action' | 'returned' | 'due' | 'incomplete' | 'signed_off' | 'not_due' | 'inactive'

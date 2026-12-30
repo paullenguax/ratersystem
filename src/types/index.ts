@@ -19,6 +19,8 @@ export interface Person {
   // Can run rater/refresher courses: sees Courses and course materials.
   // Admins are always trainers; anyone else needs this flag.
   isTrainer?: boolean
+  // Can see Centre Audits without changing anything (admins always can)
+  canViewAudits?: boolean
   createdAt?: Timestamp
 }
 

@@ -1646,7 +1646,11 @@ Like Canvas's "Act as": People → open a person → **View as {name}** opens a 
   The CLI may ask to enable the Cloud Scheduler API the first time.
 - **Oversight Reports:** `/centre-audits/oversight` (admin), `functions/oversight.js` and `oversightPdf.js` (form 2022_1, logos in `functions/assets/`). One `oversight_reports` doc per centre per calendar year, id `{centreId}_{year}`, with every issued version in `issues`. The server decides what can be sent (`problemFor`); decisions are stored against the audit points they were made on, so a later audit asks again.
 - **SharePoint copies:** done in the browser with the admin's own Microsoft sign-in, the same connection as certificates (`lib/oneDrive.ts`, `useMsConnection`, `SharePointBar`), to the SUPERADMIN site under `config/audits.sharePointFolder` (default `Centre Audits`) / centre / year. `features/centreAudits/sharePoint.ts` fetches each file through its signed link (needs the bucket CORS in `cors.json`) and PUTs it to Graph, then `auditSharePointSaved` records the folder on `centre_audits.sharePoint` or on the Oversight Report's last `issues` entry. Runs automatically when a result is given or a report is sent, if connected; otherwise the Save to SharePoint buttons. Firebase Storage stays the working copy.
-- **Not built:** the Local Auditor Training Course Record. Senior Examiner assessments and Candidate Feedback aren't held here, so the sender confirms they've been checked.
+- **Initial audits (2026-12-30):** a centre with `audit_centres.initialAudit: true` (ticked by default for a centre added by hand) opens its next audit with `kind: 'initial'`. `openAudit` keeps the open audit's `kind` in step with the tick until something is sent in. The upload page also takes the **Local Auditor Training Course Record** (`auditUploadFile` with `slot: 'training'`, PDF/JPG/PNG, stored as `trainingRecord`) and the trainer's name (`trainerName`). Signing it off (`auditReview`) counter-signs the record (`functions/trainingRecord.js`: pdf.js finds the "COMPLIANCE MONITORING MANAGER" label on form 2020_1 and pdf-lib draws the signature and date above it, or adds a counter-signature page if there's no text to find), saves it as `trainingRecordSigned`, sends the `welcome` email in Paul's words with both PDFs attached (cc `config/audits.welcomeCc`, replies to the signer), and clears `initialAudit`. The email links to `/trainer-feedback/:auditId/:token` (public), where `auditFeedbackSubmit` stores `feedback` (A–D, 1 = totally satisfied, 5 = totally dissatisfied) once, and emails the signers.
+- **Signatures:** each admin's handwritten signature is at Storage `audit-signatures/{uid}` (no client access; Settings → Your signature, through `auditSignature`). It's drawn on signed copies and counter-signed records. Kept out of the repository, which is public. Without one, documents say "Signed electronically" only.
+- **Audit viewers:** `people.canViewAudits` (People → "Can see Centre Audits") lets a non-admin read `audit_centres`, `centre_audits` and `config/audits` (`isAuditViewer()` in the rules) and download files (`auditFileUrl`). The page and drawer hide every button that writes. Oversight Reports stay admin only.
+- **Deploying initial audits:** `firebase deploy --only firestore:rules,functions:auditUploadInfo,functions:auditUploadFile,functions:auditRemoveFile,functions:auditSubmit,functions:auditSendNow,functions:auditUploadLink,functions:auditFileUrl,functions:auditReview,functions:auditPreviewRun,functions:auditDailyRun,functions:auditFeedbackInfo,functions:auditFeedbackSubmit,functions:auditSignature` (the functions now depend on `pdfjs-dist`).
+- **Not built:** Senior Examiner assessments and Candidate Feedback aren't held here, so the sender confirms they've been checked.
 
 ## Brand fonts and logo (2026-12-30)
 
@@ -1669,6 +1673,8 @@ examiner header shows the wordmark (`player-src/assets/lenguax-wordmark.png`)
 at 40 px tall, about 145 px wide.
 
 ## Last updated
+
+2026-12-30 (Centre audits: initial audits with the Local Auditor Training Course Record, counter-signed with the CMM's signature; welcome email; trainer feedback page; look-only access to audits)
 
 2026-12-30 (player shell: brand fonts, Cloud Grey page, wordmark in the examiner header)
 
