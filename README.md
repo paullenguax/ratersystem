@@ -508,7 +508,7 @@ phase.
   minimal `tsconfig.json` — deliberately outside the main `tsc -b` graph):
   `examiner.html`/`examiner.ts` is a single-slide-at-a-time navigator (one
   large fixed-size card headed by the slide's authored `label`, a segmented
-  progress bar, a small Lenguax brand mark in the header, Back/Next) and
+  progress bar, the Lenguax wordmark in the header, Back/Next) and
   `candidate.html`/`candidate.ts` builds one panel **per distinct
   `candidateState`** (not per item — several slides can share one state,
   e.g. Part 3's four sub-slides all stay on "Task3", so items are grouped
@@ -1657,7 +1657,20 @@ and set in `src/index.css`. The public Certificate Validation and centre audit
 upload pages (and login and /take-test) show the horizontal wordmark (`src/assets/lenguax-wordmark.png`) at 180 px
 (guideline minimum 140 px), in place of "Lenguax" typed as text.
 
+The player shell (`player-src/`: admin preview, exported Versions and
+practice exports) matches the WordPress TEAC player package 2.0.2: the same
+six woff2 files in `player-src/assets/fonts/` (Source Sans 3 normal and
+italic, Montserrat; Latin and Latin Extended only, so an export stays
+offline), declared at the top of `player.css` as 'LX Source Sans' and
+'LX Montserrat'. Montserrat is used for the slide heading, preview Part
+headings, the test name, the session-ended message and the Notes heading.
+Page background is Cloud Grey `#f3f7fa`, text Charcoal `#1f2933`. The
+examiner header shows the wordmark (`player-src/assets/lenguax-wordmark.png`)
+at 40 px tall, about 145 px wide.
+
 ## Last updated
+
+2026-12-30 (player shell: brand fonts, Cloud Grey page, wordmark in the examiner header)
 
 2026-12-30 (horizontal Lenguax wordmark, `src/assets/lenguax-wordmark.png`, replaces the tall logo at 180 px)
 
