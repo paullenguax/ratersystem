@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { type CertTypeValue, buildCertPDF, resolveTemplateUrl } from './certGen'
 import { Download } from 'lucide-react'
-import logo from '@/assets/lenguax-logo-trimmed.png'
+import logo from '@/assets/lenguax-wordmark.png'
 
 interface CertRecord {
   certNumber: string
@@ -89,7 +89,7 @@ export function ValidatePage() {
       <div className="w-full max-w-lg space-y-6">
 
         <div className="text-center space-y-1">
-          <img src={logo} alt="Lenguax" className="mx-auto w-[100px] h-auto mb-3" />
+          <img src={logo} alt="Lenguax" className="mx-auto w-[180px] h-auto mb-6" />
           <h1 className="text-sm text-muted-foreground">Certificate Validation</h1>
         </div>
 

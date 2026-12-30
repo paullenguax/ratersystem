@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { AuditFormFields } from './AuditFormFields'
 import { errorText, londonDay, showDay, showSize, type AuditFile, type AuditForm, type CentreAudit, type FormDefinition } from './types'
-import logo from '@/assets/lenguax-logo-trimmed.png'
+import logo from '@/assets/lenguax-wordmark.png'
 
 // Public page, reached from the private link in a centre's audit email. It
 // never touches Firestore: everything goes through functions that check the
@@ -124,7 +124,7 @@ export function AuditUploadPage() {
     <div className="min-h-screen bg-[#f5f7f9] flex flex-col items-center p-4 sm:p-6 sm:pt-12">
       <main className="w-full max-w-2xl space-y-6">
         <div className="text-center space-y-1">
-          <img src={logo} alt="Lenguax" className="mx-auto w-[100px] h-auto mb-3" />
+          <img src={logo} alt="Lenguax" className="mx-auto w-[180px] h-auto mb-6" />
           <h1 className="text-sm text-muted-foreground">Annual centre audit</h1>
         </div>
         <div className="bg-white rounded-lg border shadow-sm p-5 sm:p-6 space-y-6">{children}</div>
