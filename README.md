@@ -1654,13 +1654,13 @@ Follows the Lenguax Design and Brand Guidelines: Montserrat (`--font-heading`,
 applied to `h1`/`h2`) and Source Sans 3, the renamed Source Sans Pro
 (`--font-sans`, everything else), both self-hosted via `@fontsource-variable`
 and set in `src/index.css`. The public Certificate Validation and centre audit
-upload pages show the logo image (`src/assets/lenguax-logo-trimmed.png`, the
+upload pages (and login and /take-test) show the logo image (`src/assets/lenguax-logo-trimmed.png`, the
 standard logo with its white padding trimmed) at the guidelines' 100 px
 minimum, in place of "Lenguax" typed as text.
 
 ## Last updated
 
-2026-12-30 (Brand fonts Montserrat + Source Sans 3; logo image on the Validate and audit upload pages)
+2026-12-30 (Brand fonts Montserrat + Source Sans 3; logo image at 100 px on the login, take-test, Validate and audit upload pages)
 
 2026-12-28 (Centre audits: copies to SharePoint on sign-off and when Oversight Reports are sent; Health & Safety policy optional; review buttons explain the note; centre Save writes only changed fields; new auditor email renews the upload link)
 

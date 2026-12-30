@@ -1,5 +1,5 @@
 import { canvasOAuthUrl } from '@/lib/canvasAuthUrl'
-import logo from '@/assets/lenguax-logo.png'
+import logo from '@/assets/lenguax-logo-trimmed.png'
 
 export function TakeTestPage() {
   return (
@@ -7,7 +7,7 @@ export function TakeTestPage() {
       <div className="w-full max-w-sm">
         <div className="bg-white rounded-2xl shadow-lg px-8 py-10 space-y-6 text-center">
           <div className="flex flex-col items-center gap-3">
-            <img src={logo} alt="Lenguax" className="w-16 h-16 object-contain" />
+            <img src={logo} alt="Lenguax" className="w-[100px] h-auto" />
             <div>
               <p className="text-lg font-semibold text-[#00528C] leading-tight">Take your assignment</p>
               <p className="text-sm text-muted-foreground leading-tight mt-1">

@@ -5,7 +5,7 @@ import { auth } from '@/lib/firebase'
 import { canvasOAuthUrl } from '@/lib/canvasAuthUrl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import logo from '@/assets/lenguax-logo.png'
+import logo from '@/assets/lenguax-logo-trimmed.png'
 
 // Deploy marker — lets you confirm at a glance whether a push has cleared
 // the SiteGround cache yet. e.g. "2026-08-31 14:22 UTC · c8a5cc9"
@@ -62,7 +62,7 @@ export function LoginPage() {
 
           {/* Branding */}
           <div className="flex flex-col items-center gap-3">
-            <img src={logo} alt="Lenguax" className="w-16 h-16 object-contain" />
+            <img src={logo} alt="Lenguax" className="w-[100px] h-auto" />
             <div className="text-center">
               <p className="text-lg font-semibold text-[#00528C] leading-tight">Aviation English</p>
               <p className="text-sm text-muted-foreground leading-tight">Rater Management System</p>
