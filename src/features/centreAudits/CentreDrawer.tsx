@@ -18,6 +18,7 @@ const sendNowFn = httpsCallable<{ centreId: string; message?: string }, { to: st
 const uploadLinkFn = httpsCallable<{ centreId: string }, { url: string }>(functions, 'auditUploadLink')
 const fileUrlFn = httpsCallable<{ auditId: string; fileId: string }, { url: string }>(functions, 'auditFileUrl')
 const newLinkFn = httpsCallable<{ centreId: string }, { ok: boolean }>(functions, 'auditNewLink')
+const deleteFn = httpsCallable<{ centreId: string }, { ok: boolean; audits: number }>(functions, 'auditDeleteCentre')
 const reviewFn = httpsCallable<{ auditId: string; decision: Decision; message: string; nextDue?: string }, { emailed: boolean }>(functions, 'auditReview')
 
 const EMAIL_KIND: Record<string, string> = {
@@ -306,7 +307,20 @@ export function CentreDrawer({ centre, audit, past, ms, spFolder, readOnly = fal
           <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={form.initialAudit} disabled={!!audit?.submittedAt} onChange={e => set({ initialAudit: e.target.checked })} /> <span>New centre: its next audit is the initial audit, sent with the Local Auditor Training Course Record. Signing it off sends the welcome email.</span></label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={!form.active} onChange={e => set({ active: !e.target.checked })} /> Inactive: no longer needs audits</label>
           </fieldset>
-          {!readOnly && <Button onClick={save} disabled={busy || (!!centre && !dirty)}>{centre ? 'Save details' : 'Add centre'}</Button>}
+          {!readOnly && (
+            <div className="flex items-center justify-between gap-2">
+              <Button onClick={save} disabled={busy || (!!centre && !dirty)}>{centre ? 'Save details' : 'Add centre'}</Button>
+              {/* For a test or mistaken entry: the server refuses once a sign-off or Oversight Report is on record */}
+              {centre && (
+                <Button variant="ghost" className="text-destructive" disabled={busy} onClick={() =>
+                  confirm(`Delete ${centre.name}, with any audit not yet signed off and its uploaded files? This can’t be undone.`) && run(async () => {
+                    await deleteFn({ centreId: centre.id })
+                    onClose()
+                    return 'Deleted'
+                  })}>Delete centre</Button>
+              )}
+            </div>
+          )}
         </Section>
 
         {!!audit?.history.length && (

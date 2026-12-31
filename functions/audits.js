@@ -575,6 +575,28 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     return { ok: true }
   })
 
+  // Delete a centre added by mistake or for testing, with its audits and their
+  // files. Refused once anything is on record (a signed-off audit, or an
+  // Oversight Report): a real centre that stops is marked inactive instead.
+  const auditDeleteCentre = onCall(async request => {
+    await assertAdmin(request)
+    const centreId = str(request.data?.centreId, 60, 'Centre')
+    if (!/^[A-Za-z0-9]+$/.test(centreId)) throw new HttpsError('invalid-argument', 'Choose a centre')
+    const audits = await db().collection('centre_audits').where('centreId', '==', centreId).get()
+    const reports = await db().collection('oversight_reports').where('centreId', '==', centreId).limit(1).get()
+    if (audits.docs.some(d => d.data().status === 'signed_off') || !reports.empty) {
+      throw new HttpsError('failed-precondition', 'This centre has a signed-off audit or an Oversight Report on record, so it can’t be deleted. Mark it inactive instead.')
+    }
+    await db().runTransaction(async tx => {
+      const c = await tx.get(centreRef(centreId))
+      if (!c.exists) throw new HttpsError('not-found', 'Centre not found')
+      audits.docs.forEach(d => tx.delete(d.ref))
+      tx.delete(c.ref)
+    })
+    await Promise.all(audits.docs.map(d => bucket().deleteFiles({ prefix: `centre-audits/${d.id}/` }).catch(() => {})))
+    return { ok: true, audits: audits.size }
+  })
+
   // Admins, and anyone with people.canViewAudits (look only)
   async function assertAuditViewer(request) {
     if (!request.auth) throw new HttpsError('unauthenticated', 'Must be logged in')
@@ -787,7 +809,7 @@ module.exports = ({ sendResendEmail, assertAdmin, RESEND_API_KEY }) => {
     ...oversight,
     auditUploadInfo, auditUploadFile, auditRemoveFile, auditSaveDraft, auditSubmit,
     auditSendNow, auditUploadLink, auditNewLink, auditSharePointSaved, auditFileUrl, auditReview, auditPreviewRun, auditDailyRun,
-    auditFeedbackInfo, auditFeedbackSubmit, auditSignature,
+    auditFeedbackInfo, auditFeedbackSubmit, auditSignature, auditDeleteCentre,
   }
 }
 module.exports.centreEmail = centreEmail

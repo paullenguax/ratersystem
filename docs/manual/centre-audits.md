@@ -123,6 +123,11 @@ for them.
 **Pause automatic reminders** stops the emails for one centre. **Inactive** is
 for centres that no longer need audits. Their records are kept.
 
+**Delete centre**, at the bottom of the details, is for a test centre or one
+added by mistake. It removes the centre, its open audit and the files uploaded
+to it. It won't delete a centre with a signed-off audit or an Oversight Report:
+mark a real centre inactive instead.
+
 ## Copies in SharePoint
 
 Press **Connect** in the SharePoint bar at the top of Centre Audits or
