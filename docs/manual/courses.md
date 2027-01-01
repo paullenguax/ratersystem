@@ -159,6 +159,9 @@ In any section:
 - Click a PDF or image to open it in its own browser tab, labelled with the
   item's name.
 - The pencil renames an item and the bin deletes it.
+- The circular-arrows button on a file uploads a new version in its place
+  (for example a rebranded PDF). The title, days, course placements and
+  session-plan links all stay as they were.
 
 ### Showing a general document on courses
 

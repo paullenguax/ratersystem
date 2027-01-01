@@ -92,6 +92,36 @@ export async function uploadMaterialFile(
   }
 }
 
+// Swaps the file behind an existing item, keeping its ID, title, day,
+// placements and session-plan links. The new file gets its own path so
+// nobody is served a cached copy of the old one; the old file is removed
+// only once the new one is in place.
+export async function replaceMaterialFile(
+  m: CourseMaterial,
+  file: File,
+  updatedByName: string,
+  onProgress: (pct: number) => void,
+): Promise<void> {
+  const path = `course-materials/${m.id}/${Date.now()}-${file.name}`
+  const task = uploadBytesResumable(storageRef(storage, path), file, { contentType: file.type || undefined })
+  await new Promise<void>((resolve, reject) => {
+    task.on('state_changed', s => onProgress(Math.round((s.bytesTransferred / s.totalBytes) * 100)), reject, resolve)
+  })
+  const url = await getDownloadURL(task.snapshot.ref)
+  await updateDoc(doc(db, 'course_materials', m.id), {
+    storagePath: path,
+    url,
+    fileName: file.name,
+    contentType: file.type || null,
+    size: file.size,
+    updatedByName,
+    updatedAt: serverTimestamp(),
+  })
+  if (m.storagePath && m.storagePath !== path) {
+    await deleteObject(storageRef(storage, m.storagePath)).catch(() => {})
+  }
+}
+
 export async function createNote(title: string, target: MaterialTarget, updatedByName: string, markdown?: string): Promise<string> {
   const ref = await addDoc(collection(db, 'course_materials'), {
     scope: target.scope,

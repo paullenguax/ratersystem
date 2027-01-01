@@ -2,13 +2,13 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore'
-import { FileText, NotebookPen, Upload, Plus, Trash2, Pencil, ExternalLink, FileDown, Eye, ListChecks } from 'lucide-react'
+import { FileText, NotebookPen, Upload, Plus, Trash2, Pencil, ExternalLink, FileDown, Eye, ListChecks, RefreshCw } from 'lucide-react'
 import { db } from '@/lib/firebase'
 import { useAuth } from '@/context/AuthContext'
 import { viewableDoc } from '@/lib/classScreen'
 import type { CourseMaterial, MaterialPlacement } from '@/types'
 import {
-  createNote, deleteMaterial, formatSize, uploadMaterialFile, placementLabel, SCOPE_LABELS, type MaterialTarget,
+  createNote, deleteMaterial, formatSize, uploadMaterialFile, replaceMaterialFile, placementLabel, SCOPE_LABELS, type MaterialTarget,
 } from '@/lib/courseMaterials'
 import { fetchPeople } from './CoursesPage'
 import { Button } from '@/components/ui/button'
@@ -43,6 +43,8 @@ export function MaterialsSection({ title = 'Materials', materials, addTargets, d
   const myName = useCurrentPersonName()
   const fileInput = useRef<HTMLInputElement>(null)
   const mdInput = useRef<HTMLInputElement>(null)
+  const replaceInput = useRef<HTMLInputElement>(null)
+  const [replacing, setReplacing] = useState<CourseMaterial | null>(null)
   const [targetIndex, setTargetIndex] = useState(0)
   const [placingId, setPlacingId] = useState<string | null>(null)
   const [day, setDay] = useState('')
@@ -71,6 +73,27 @@ export function MaterialsSection({ title = 'Materials', materials, addTargets, d
     } finally {
       setProgress(null)
       if (fileInput.current) fileInput.current.value = ''
+      refresh()
+    }
+  }
+
+  function startReplace(m: CourseMaterial) {
+    setReplacing(m)
+    replaceInput.current?.click()
+  }
+
+  async function handleReplace(file: File) {
+    const m = replacing
+    if (!m) return
+    setError('')
+    try {
+      await replaceMaterialFile(m, file, myName, pct => setProgress(`Replacing "${m.title}" · ${pct}%`))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Replace failed')
+    } finally {
+      setProgress(null)
+      setReplacing(null)
+      if (replaceInput.current) replaceInput.current.value = ''
       refresh()
     }
   }
@@ -193,6 +216,10 @@ export function MaterialsSection({ title = 'Materials', materials, addTargets, d
           ref={fileInput} type="file" multiple className="sr-only"
           onChange={e => e.target.files?.length && handleFiles(e.target.files)}
         />
+        <input
+          ref={replaceInput} type="file" className="sr-only"
+          onChange={e => e.target.files?.[0] && handleReplace(e.target.files[0])}
+        />
       </div>
       {progress && <p className="text-xs text-muted-foreground">{progress}</p>}
       {error && <p className="text-xs text-destructive">{error}</p>}
@@ -269,6 +296,17 @@ export function MaterialsSection({ title = 'Materials', materials, addTargets, d
                     <Button variant="ghost" size="icon" className="size-7" aria-label={`Rename ${m.title}`} onClick={() => handleRename(m)}>
                       <Pencil className="size-3.5" />
                     </Button>
+                    {m.kind === 'file' && (
+                      <Button
+                        variant="ghost" size="icon" className="size-7"
+                        aria-label={`Replace file for ${m.title}`}
+                        title="Upload a new version — keeps the title, days and course placements"
+                        disabled={!!progress}
+                        onClick={() => startReplace(m)}
+                      >
+                        <RefreshCw className="size-3.5" />
+                      </Button>
+                    )}
                     {m.kind === 'markdown' && (
                       <Button
                         variant="ghost" size="sm" className="h-7 px-2 text-xs"
